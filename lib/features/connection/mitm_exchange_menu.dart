@@ -259,8 +259,9 @@ Future<void> _addMapLocal(
   MitmExchange exchange,
   MitmModule? module,
 ) async {
+  final core = ref.read(coreHandlerProvider);
   final body = await globalState.safeRun(
-    () => _body(ref, exchange, true),
+    () => _body(core, exchange, true),
     title: currentAppLocalizations.mitmAddMapLocalRule,
   );
   final bytes = body == null || body.truncated || body.encoding.isNotEmpty
