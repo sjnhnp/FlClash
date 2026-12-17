@@ -203,7 +203,12 @@ class _EditorPageState extends ConsumerState<EditorPage>
     canRedo: _undoController.canRedo,
   );
 
+  CodeForgeController? _listenedController;
+
   void _syncBarState() {
+    if (!mounted) {
+      return;
+    }
     final next = _currentBarState;
     if (next != _barState) {
       setState(() => _barState = next);
@@ -212,7 +217,11 @@ class _EditorPageState extends ConsumerState<EditorPage>
 
   void _handleReady() {
     final controller = _editor?.controller;
-    controller?.addListener(_syncBarState);
+    if (!identical(controller, _listenedController)) {
+      _listenedController?.removeListener(_syncBarState);
+      _listenedController = controller;
+      controller?.addListener(_syncBarState);
+    }
     _syncBarState();
     final edit = widget.edit;
     if (controller != null && edit != null) {
@@ -282,6 +291,8 @@ class _EditorPageState extends ConsumerState<EditorPage>
 
   @override
   void dispose() {
+    _listenedController?.removeListener(_syncBarState);
+    _listenedController = null;
     _undoController.dispose();
     _titleController.dispose();
     _document?.dispose();

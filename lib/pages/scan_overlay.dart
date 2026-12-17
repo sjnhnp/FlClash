@@ -443,6 +443,7 @@ class ScanEffectPainter extends CustomPainter {
         scanWindow != oldDelegate.scanWindow ||
         borderRadius != oldDelegate.borderRadius ||
         color != oldDelegate.color ||
-        highlight != oldDelegate.highlight;
+        highlight != oldDelegate.highlight ||
+        contrast != oldDelegate.contrast;
   }
 }

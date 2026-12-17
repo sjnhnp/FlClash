@@ -157,7 +157,7 @@ class _ClashProvidersViewState extends ConsumerState<ClashProvidersView> {
     var label = title.trim();
     if (label.isEmpty) {
       final res = await _showNameDialog(except: provider);
-      if (res == null) {
+      if (res == null || !mounted) {
         return null;
       }
       label = res;

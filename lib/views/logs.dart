@@ -352,7 +352,12 @@ class _LogsViewState extends ConsumerState<LogsView>
       child: FloatingScrollbar(
         controller: _scrollController,
         hintBuilder: (fraction) {
-          final index = (fraction * (logs.length - 1)).round();
+          if (logs.isEmpty) {
+            return '';
+          }
+          final index = (fraction * (logs.length - 1))
+              .round()
+              .clamp(0, logs.length - 1);
           return logs[index].dateTime;
         },
         child: ScrollToEndBox(

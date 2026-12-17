@@ -695,6 +695,36 @@ class DashboardFadeOut extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final content = ScrollConfiguration(
+      behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+      child: child,
+    );
+    final card = DashboardColors.of(context).card;
+    if (card.a == 1) {
+      return Stack(
+        fit: StackFit.passthrough,
+        children: [
+          content,
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: height,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [card.withValues(alpha: 0), card],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
     return ShaderMask(
       blendMode: BlendMode.dstIn,
       shaderCallback: (bounds) {
@@ -708,10 +738,7 @@ class DashboardFadeOut extends StatelessWidget {
           stops: [0, stop, 1],
         ).createShader(bounds);
       },
-      child: ScrollConfiguration(
-        behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-        child: child,
-      ),
+      child: content,
     );
   }
 }

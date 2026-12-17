@@ -96,108 +96,111 @@ class _SpeedChart extends LineChart {
 }
 
 /// The upload or the download on its own desktop card.
-class SpeedCard extends ConsumerWidget {
+class SpeedCard extends StatelessWidget {
   const SpeedCard({super.key, required this.direction});
 
   final TrafficDirection direction;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final density = DashboardDensityScope.of(context);
-    final compact = density.isCompact;
-    final scale = DashboardDensityScope.scaleOf(context);
-    final padding = dashboardCardPadding(density);
-    final appLocalizations = context.appLocalizations;
-    final traffics = ref.watch(trafficsProvider);
-    final total = ref.watch(
-      totalTrafficProvider.select((state) => direction.of(state)),
-    );
-    final current = direction.of(traffics.list.safeLast(const Traffic()));
-    final peak = traffics.list.fold<num>(
-      0,
-      (peak, traffic) => math.max(peak, direction.of(traffic)),
-    );
-    final speed = current.traffic;
+  Widget build(BuildContext context) {
     return DashboardCard(
       padding: EdgeInsets.zero,
       semanticLabel: direction.labelOf(context),
       clipBehavior: Clip.antiAlias,
-      child: Stack(
-        children: [
-          Positioned(
-            left: -_chartBleed,
-            right: -_chartBleed,
-            bottom: -_chartBleed,
-            height: compact ? 62 : 88,
-            child: _SpeedChart(context, direction, traffics),
-          ),
-          Padding(
-            padding: padding,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  height: 24 * scale,
-                  child: Row(
-                    spacing: 8,
-                    children: [
-                      GlyphIcon(
-                        direction.glyph,
-                        size: 18,
-                        color: direction.glyphColorOf(context),
-                      ),
-                      Text(
-                        direction.labelOf(context),
-                        maxLines: 1,
-                        style: DashboardText.cardTitle(context),
-                      ),
-                      Expanded(
-                        child: Text(
-                          appLocalizations.trafficPeak(
-                            '${dashboardTraffic(peak)}/s',
+      child: Consumer(
+        builder: (context, ref, _) {
+          final density = DashboardDensityScope.of(context);
+          final compact = density.isCompact;
+          final scale = DashboardDensityScope.scaleOf(context);
+          final padding = dashboardCardPadding(density);
+          final appLocalizations = context.appLocalizations;
+          final traffics = ref.watch(trafficsProvider);
+          final total = ref.watch(
+            totalTrafficProvider.select((state) => direction.of(state)),
+          );
+          final current = direction.of(traffics.list.safeLast(const Traffic()));
+          final peak = traffics.list.fold<num>(
+            0,
+            (peak, traffic) => math.max(peak, direction.of(traffic)),
+          );
+          final speed = current.traffic;
+          return Stack(
+            children: [
+              Positioned(
+                left: -_chartBleed,
+                right: -_chartBleed,
+                bottom: -_chartBleed,
+                height: compact ? 62 : 88,
+                child: RepaintBoundary(
+                  child: _SpeedChart(context, direction, traffics),
+                ),
+              ),
+              Padding(
+                padding: padding,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      height: 24 * scale,
+                      child: Row(
+                        spacing: 8,
+                        children: [
+                          GlyphIcon(
+                            direction.glyph,
+                            size: 18,
+                            color: direction.glyphColorOf(context),
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.end,
-                          style: DashboardText.label(context),
-                        ),
+                          Text(
+                            direction.labelOf(context),
+                            maxLines: 1,
+                            style: DashboardText.cardTitle(context),
+                          ),
+                          Expanded(
+                            child: Text(
+                              appLocalizations.trafficPeak(
+                                '${dashboardTraffic(peak)}/s',
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.end,
+                              style: DashboardText.label(context),
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                    SizedBox(height: compact ? 6 : 10),
+                    _Figure(
+                      show: speed,
+                      unit: _speedUnit(speed),
+                      style: compact
+                          ? AppTextStyle.largeTitle
+                          : AppTextStyle.display,
+                      unitStyle: AppTextStyle.subheadline,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      appLocalizations.trafficTotal(dashboardTraffic(total)),
+                      maxLines: 1,
+                      style: DashboardText.label(context),
+                    ),
+                  ],
                 ),
-                SizedBox(height: compact ? 6 : 10),
-                _Figure(
-                  show: speed,
-                  unit: _speedUnit(speed),
-                  style: compact
-                      ? AppTextStyle.largeTitle
-                      : AppTextStyle.display,
-                  unitStyle: AppTextStyle.subheadline,
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  appLocalizations.trafficTotal(dashboardTraffic(total)),
-                  maxLines: 1,
-                  style: DashboardText.label(context),
-                ),
-              ],
-            ),
-          ),
-        ],
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 }
 
 /// The phone's single card: both directions side by side.
-class NetworkSpeedCard extends ConsumerWidget {
+class NetworkSpeedCard extends StatelessWidget {
   const NetworkSpeedCard({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final traffics = ref.watch(trafficsProvider);
-    final total = ref.watch(totalTrafficProvider);
-    final latest = traffics.list.safeLast(const Traffic());
+  Widget build(BuildContext context) {
     return DashboardCard(
       semanticLabel: context.appLocalizations.networkSpeed,
       child: Column(
@@ -207,19 +210,26 @@ class NetworkSpeedCard extends ConsumerWidget {
             title: context.appLocalizations.networkSpeed,
           ),
           const SizedBox(height: 12),
-          Row(
-            spacing: 10,
-            children: [
-              for (final direction in TrafficDirection.values)
-                Expanded(
-                  child: _SpeedTile(
-                    direction: direction,
-                    speed: direction.of(latest),
-                    total: direction.of(total),
-                    traffics: traffics,
-                  ),
-                ),
-            ],
+          Consumer(
+            builder: (context, ref, _) {
+              final traffics = ref.watch(trafficsProvider);
+              final total = ref.watch(totalTrafficProvider);
+              final latest = traffics.list.safeLast(const Traffic());
+              return Row(
+                spacing: 10,
+                children: [
+                  for (final direction in TrafficDirection.values)
+                    Expanded(
+                      child: _SpeedTile(
+                        direction: direction,
+                        speed: direction.of(latest),
+                        total: direction.of(total),
+                        traffics: traffics,
+                      ),
+                    ),
+                ],
+              );
+            },
           ),
         ],
       ),
@@ -272,7 +282,9 @@ class _SpeedTile extends StatelessWidget {
                 right: -_bleed,
                 top: chartTop,
                 bottom: -_bleed,
-                child: _SpeedChart(context, direction, traffics),
+                child: RepaintBoundary(
+                  child: _SpeedChart(context, direction, traffics),
+                ),
               ),
               Padding(
                 padding: _padding,

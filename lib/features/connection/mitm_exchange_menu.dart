@@ -154,6 +154,7 @@ Future<bool> _warned(WidgetRef ref, String action) async {
   if (ref.read(mitmExportWarnedProvider)) {
     return true;
   }
+  final notifier = ref.read(mitmExportWarnedProvider.notifier);
   final appLocalizations = currentAppLocalizations;
   final accepted = await dialogs.showMessage(
     title: appLocalizations.httpExportPrivateTitle,
@@ -163,27 +164,29 @@ Future<bool> _warned(WidgetRef ref, String action) async {
   if (accepted != true) {
     return false;
   }
-  ref.read(mitmExportWarnedProvider.notifier).accept();
+  notifier.accept();
   return true;
 }
 
-Future<MitmBody?> _body(WidgetRef ref, MitmExchange exchange, bool response) {
+Future<MitmBody?> _body(
+  CoreController core,
+  MitmExchange exchange,
+  bool response,
+) {
   final size = response ? exchange.responseSize : exchange.requestSize;
   if (size == 0 || exchange.pending) {
     return Future.value();
   }
-  return ref
-      .read(coreHandlerProvider)
-      .api
-      .getMitmBody(exchange.id, response: response);
+  return core.api.getMitmBody(exchange.id, response: response);
 }
 
 Future<void> _copyCurl(WidgetRef ref, MitmExchange exchange) async {
+  final core = ref.read(coreHandlerProvider);
   if (!await _warned(ref, currentAppLocalizations.copyAsCurl)) {
     return;
   }
   await globalState.safeRun(() async {
-    final body = await _body(ref, exchange, false);
+    final body = await _body(core, exchange, false);
     await dialogs.copy(await compute(_curl, (exchange, body)));
   }, title: currentAppLocalizations.copyAsCurl);
 }
@@ -197,22 +200,24 @@ Future<void> _copyRaw(
   required bool response,
   required String Function((MitmExchange, MitmBody?)) format,
 }) async {
+  final core = ref.read(coreHandlerProvider);
   if (!await _warned(ref, title)) {
     return;
   }
   await globalState.safeRun(() async {
-    final body = await _body(ref, exchange, response);
+    final body = await _body(core, exchange, response);
     await dialogs.copy(await compute(format, (exchange, body)));
   }, title: title);
 }
 
 Future<void> _copyResponseBody(WidgetRef ref, MitmExchange exchange) async {
+  final core = ref.read(coreHandlerProvider);
   final title = currentAppLocalizations.copyResponseBody;
   if (!await _warned(ref, title)) {
     return;
   }
   await globalState.safeRun(() async {
-    final body = await _body(ref, exchange, true);
+    final body = await _body(core, exchange, true);
     if (body == null) {
       return;
     }
@@ -221,14 +226,15 @@ Future<void> _copyResponseBody(WidgetRef ref, MitmExchange exchange) async {
 }
 
 Future<void> _exportHar(WidgetRef ref, MitmExchange exchange) async {
+  final core = ref.read(coreHandlerProvider);
   final appLocalizations = currentAppLocalizations;
   if (!await _warned(ref, appLocalizations.exportHar)) {
     return;
   }
   await globalState.safeRun(() async {
     final (request, response) = await (
-      _body(ref, exchange, false),
-      _body(ref, exchange, true),
+      _body(core, exchange, false),
+      _body(core, exchange, true),
     ).wait;
     final har = await compute(mitmHar, (
       exchange,

@@ -35,7 +35,7 @@ class _AddedRulesContentState extends ConsumerState<AddedRulesContent> {
         meshOutbounds: ref.read(meshOutboundsProvider),
       ),
     );
-    if (res == null) {
+    if (res == null || !mounted) {
       return;
     }
     ref.read(profileRulesProvider(_profileId).notifier).put(res);
@@ -81,7 +81,7 @@ class _AddedRulesContentState extends ConsumerState<AddedRulesContent> {
       destructive: true,
       confirmText: appLocalizations.delete,
     );
-    if (res != true) {
+    if (res != true || !mounted) {
       return;
     }
     final selectedRules = ref.read(itemsProvider(_key));
@@ -366,7 +366,7 @@ class ExitsSection extends ConsumerWidget {
         },
       ),
     );
-    if (res == null) {
+    if (res == null || !context.mounted) {
       return;
     }
     ref.read(profilesProvider.notifier).updateProfile(profileId, (state) {

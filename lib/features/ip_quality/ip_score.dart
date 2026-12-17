@@ -78,71 +78,75 @@ class _IpScoreDialState extends State<IpScoreDial>
         heightFactor: 1,
         child: SizedBox.fromSize(
           size: _DialPainter.size,
-          child: CustomPaint(
-            painter: _DialPainter(
-              scan: loading && !context.disableAnimations ? _scan : null,
-              highlight: Color.alphaBlend(
-                colorScheme.onSurfaceVariant.withValues(alpha: 0.45),
-                backdrop,
-              ),
-              score: score,
-              bands: [
-                for (final band in IpQualityLevel.values.reversed)
-                  band.fill(context),
-              ],
-              fill: level?.fill(context),
-              idle: colorScheme.surfaceContainerHighest,
-              knob: backdrop,
-            ),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(32, 54, 32, 0),
-              child: Column(
-                children: [
-                  if (loading)
-                    const SizedBox(
-                      height: _figureHeight,
-                      child: Center(child: SkeletonPill(width: 72, height: 48)),
-                    )
-                  else
-                    SizedBox(
-                      height: _figureHeight,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          score?.toString() ?? '—',
-                          maxLines: 1,
-                          style: AppTextStyle.custom(
-                            context,
-                            size: 56,
-                            leading: _figureHeight,
-                            weight: FontWeight.w700,
-                          ).toTabular,
-                        ),
-                      ),
-                    ),
-                  const SizedBox(height: 4),
-                  if (loading)
-                    SkeletonText(width: 80, style: labelStyle)
-                  else
-                    Flexible(
-                      child: Text(
-                        failed
-                            ? localizations.ipQualityFailed
-                            : level == null
-                            ? localizations.ipScoreUnavailable
-                            : '${localizations.ipScore} · ${level.label(context)}',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: labelStyle.copyWith(
-                          color: failed
-                              ? colorScheme.error
-                              : level?.statusColor(context) ??
-                                    colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
+          child: RepaintBoundary(
+            child: CustomPaint(
+              painter: _DialPainter(
+                scan: loading && !context.disableAnimations ? _scan : null,
+                highlight: Color.alphaBlend(
+                  colorScheme.onSurfaceVariant.withValues(alpha: 0.45),
+                  backdrop,
+                ),
+                score: score,
+                bands: [
+                  for (final band in IpQualityLevel.values.reversed)
+                    band.fill(context),
                 ],
+                fill: level?.fill(context),
+                idle: colorScheme.surfaceContainerHighest,
+                knob: backdrop,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(32, 54, 32, 0),
+                child: Column(
+                  children: [
+                    if (loading)
+                      const SizedBox(
+                        height: _figureHeight,
+                        child: Center(
+                          child: SkeletonPill(width: 72, height: 48),
+                        ),
+                      )
+                    else
+                      SizedBox(
+                        height: _figureHeight,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            score?.toString() ?? '—',
+                            maxLines: 1,
+                            style: AppTextStyle.custom(
+                              context,
+                              size: 56,
+                              leading: _figureHeight,
+                              weight: FontWeight.w700,
+                            ).toTabular,
+                          ),
+                        ),
+                      ),
+                    const SizedBox(height: 4),
+                    if (loading)
+                      SkeletonText(width: 80, style: labelStyle)
+                    else
+                      Flexible(
+                        child: Text(
+                          failed
+                              ? localizations.ipQualityFailed
+                              : level == null
+                              ? localizations.ipScoreUnavailable
+                              : '${localizations.ipScore} · ${level.label(context)}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: labelStyle.copyWith(
+                            color: failed
+                                ? colorScheme.error
+                                : level?.statusColor(context) ??
+                                      colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),

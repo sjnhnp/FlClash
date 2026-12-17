@@ -319,22 +319,25 @@ class _Throughput extends ConsumerWidget {
               right: -3,
               bottom: -3,
               height: 72 * DashboardDensityScope.scaleOf(context),
-              child: Stack(
-                children: [
-                  for (final down in [true, false])
-                    LineChart(
-                      values: [
-                        for (final t in list) (down ? t.down : t.up).toDouble(),
-                      ],
-                      revision: samples.revision,
-                      capacity: samples.maxLength,
-                      minScale: scale,
-                      color: down
-                          ? context.colorScheme.primary
-                          : colors.series2,
-                      baselineRatio: 1,
-                    ),
-                ],
+              child: RepaintBoundary(
+                child: Stack(
+                  children: [
+                    for (final down in [true, false])
+                      LineChart(
+                        values: [
+                          for (final t in list)
+                            (down ? t.down : t.up).toDouble(),
+                        ],
+                        revision: samples.revision,
+                        capacity: samples.maxLength,
+                        minScale: scale,
+                        color: down
+                            ? context.colorScheme.primary
+                            : colors.series2,
+                        baselineRatio: 1,
+                      ),
+                  ],
+                ),
               ),
             ),
           Padding(

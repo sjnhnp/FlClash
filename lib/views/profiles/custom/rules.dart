@@ -236,7 +236,7 @@ class _AddOrEditRuleViewState extends ConsumerState<_AddOrEditRuleView> {
         ),
       ),
     );
-    if (res == null) {
+    if (res == null || !mounted) {
       return;
     }
     ref
@@ -326,7 +326,7 @@ class _AddOrEditRuleViewState extends ConsumerState<_AddOrEditRuleView> {
         ),
       ),
     );
-    if (res == null) {
+    if (res == null || !mounted) {
       return;
     }
     ref
@@ -422,7 +422,7 @@ class _AddOrEditRuleViewState extends ConsumerState<_AddOrEditRuleView> {
         ),
       ),
     );
-    if (res == null) {
+    if (res == null || !mounted) {
       return;
     }
     ref

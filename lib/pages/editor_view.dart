@@ -319,12 +319,15 @@ class _CodeEditorState extends ConsumerState<_CodeEditor> {
     if (textStyle != _textStyle) {
       _textStyle = textStyle;
     }
-    _lineNumberStyle = TextStyle(
+    final lineNumberStyle = TextStyle(
       fontSize: 12,
       fontFamily: appFont.fontFamily,
       fontFamilyFallback: appFont.fontFamilyFallback,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
+    if (lineNumberStyle != _lineNumberStyle) {
+      _lineNumberStyle = lineNumberStyle;
+    }
   }
 
   void _showClipboardWriteFailed() {

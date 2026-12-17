@@ -100,6 +100,9 @@ class _GroupListState extends ConsumerState<_GroupList> {
   }
 
   void _autoScrollToGroup(String groupName) {
+    if (!_controller.hasClients) {
+      return;
+    }
     final pixels = _controller.position.pixels;
     final offset = _getGroupOffset(groupName);
     scrollToMakeVisible(
@@ -546,7 +549,6 @@ class ListHeader extends ConsumerWidget {
     final card = Card(
       enterActionsOnRight: true,
       enterAnimated: enterAnimated,
-      key: key,
       radius: radius - _headerButtonInset,
       fill: const Color(0x00000000),
       child: Padding(

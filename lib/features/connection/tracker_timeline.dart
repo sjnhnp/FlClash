@@ -279,7 +279,7 @@ class TrackerTimeline extends ConsumerWidget {
               .queries;
     final chains = trackerInfo.chains;
     final pickedBy = chains.length > 1
-        ? ref.watch(groupsProvider).getGroup(chains[1])
+        ? ref.watch(groupsProvider.select((groups) => groups.getGroup(chains[1])))
         : null;
     final delay = chains.length > 1
         ? ref.watch(

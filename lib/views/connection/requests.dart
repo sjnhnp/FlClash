@@ -61,6 +61,8 @@ class _RequestsViewState extends ConsumerState<RequestsView>
   final _scrollControllers = <RequestsSegment, ScrollController>{};
 
   BuildContext? _sheet;
+  var _sheetOpen = false;
+  var _closingForSplit = false;
 
   /// Whether the detail stands beside the list rather than in a sheet.
   var _split = false;
@@ -214,8 +216,8 @@ class _RequestsViewState extends ConsumerState<RequestsView>
   }
 
   void _showSelected() {
-    if (!_split && _sheet == null) {
-      _openSheet();
+    if (!_split && !_sheetOpen) {
+      unawaited(_openSheet());
     }
   }
 
@@ -227,26 +229,34 @@ class _RequestsViewState extends ConsumerState<RequestsView>
 
   /// The selection of the segment shown, which closing the sheet drops.
   Future<void> _openSheet() async {
+    _sheetOpen = true;
+    _closingForSplit = false;
     final segment = _segment;
     final dnsQuery = _dns.selected.value;
     final httpId = _http.selected.value;
-    await showNestedSheet<void>(
-      context,
-      builder: (context) {
-        _sheet = context;
-        return RequestsDetailSheet(
-          segment: segment,
-          menuActions: _connections.menuActions,
-          selected: _connections.selected,
-          rows: _connections.rows,
-          dnsQuery: dnsQuery,
-          httpId: httpId,
-          detailTitle: connectionDetailTitle(context),
-        );
-      },
-    );
-    _sheet = null;
-    if (mounted && !_split) {
+    try {
+      await showNestedSheet<void>(
+        context,
+        builder: (context) {
+          _sheet = context;
+          return RequestsDetailSheet(
+            segment: segment,
+            menuActions: _connections.menuActions,
+            selected: _connections.selected,
+            rows: _connections.rows,
+            dnsQuery: dnsQuery,
+            httpId: httpId,
+            detailTitle: connectionDetailTitle(context),
+          );
+        },
+      );
+    } finally {
+      _sheet = null;
+      _sheetOpen = false;
+    }
+    final closingForSplit = _closingForSplit;
+    _closingForSplit = false;
+    if (mounted && !_split && !closingForSplit) {
       _dropSelectionsBut(null);
     }
   }
@@ -412,12 +422,15 @@ class _RequestsViewState extends ConsumerState<RequestsView>
       return;
     }
     if (_split) {
+      if (_sheetOpen) {
+        _closingForSplit = true;
+      }
       _closeSheet();
       return;
     }
     _dropSelectionsBut(_segment);
-    if (_hasSelection && _sheet == null) {
-      _openSheet();
+    if (_hasSelection && !_sheetOpen) {
+      unawaited(_openSheet());
     }
   }
 

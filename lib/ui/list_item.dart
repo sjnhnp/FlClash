@@ -302,6 +302,9 @@ class ListItem<T> extends StatelessWidget {
         validator: input.validator,
       ),
     );
+    if (!context.mounted) {
+      return;
+    }
     input.onChanged(value);
   }
 

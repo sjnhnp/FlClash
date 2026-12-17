@@ -336,6 +336,15 @@ class _HomePageViewState extends ConsumerState<_HomePageView> {
     if (index == -1) {
       return;
     }
+    if (!_pageController.hasClients) {
+      _switching.value = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _pageController.hasClients) {
+          unawaited(_toPage(pageLabel, ignoreAnimateTo));
+        }
+      });
+      return;
+    }
     final tabAnimation = ref.read(appSettingProvider).tabAnimation;
     final isMobile = ref.read(isMobileViewProvider);
     final slide = ++_slide;

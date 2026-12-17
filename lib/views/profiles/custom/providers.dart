@@ -484,7 +484,7 @@ class _ProxyProviderOptionsViewState
         ),
       ),
     );
-    if (value == null) {
+    if (value == null || !mounted) {
       return;
     }
     _update((options) => options.copyWith.proxyOverride(ipVersion: value));

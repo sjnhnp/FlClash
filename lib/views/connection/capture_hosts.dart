@@ -59,8 +59,14 @@ class _CaptureHostsState extends State<CaptureHosts> {
   var _byTraffic = false;
   double get _inset =>
       dashboardCardPadding(DashboardDensityScope.of(context)).left;
-  late final _scroll = sheetScrollController(context);
+  late final ScrollController _scroll;
   late List<HostTraffic> _hosts = widget.recent.ranked(byTraffic: _byTraffic);
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll = sheetScrollController(context);
+  }
 
   @override
   void didUpdateWidget(CaptureHosts oldWidget) {

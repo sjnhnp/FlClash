@@ -25,7 +25,7 @@ Future<void> showGroupTypeOptions(BuildContext context, WidgetRef ref) async {
       ),
     ),
   );
-  if (value == null) {
+  if (value == null || !context.mounted) {
     return;
   }
   ref
@@ -52,7 +52,7 @@ Future<void> showGroupStrategyOptions(
       ),
     ),
   );
-  if (value == null) {
+  if (value == null || !context.mounted) {
     return;
   }
   ref
@@ -95,7 +95,7 @@ Future<void> showGroupEmptyFallbackOptions(
       ),
     ),
   );
-  if (res == null) {
+  if (res == null || !context.mounted) {
     return;
   }
   ref
@@ -135,7 +135,7 @@ Future<void> showGroupDefaultSelectedOptions(
       ),
     ),
   );
-  if (res == null) {
+  if (res == null || !context.mounted) {
     return;
   }
   ref
@@ -154,7 +154,7 @@ Future<void> showGroupIconPicker(
       builder: (context) => IconPickerView(value: icon, groupName: groupName),
     ),
   );
-  if (value == null) {
+  if (value == null || !context.mounted) {
     return;
   }
   ref

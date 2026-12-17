@@ -120,10 +120,13 @@ class _TimeoutChip extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     var timedOut = 0;
     for (final group in groups) {
-      final delay = ref.watch(
-        delayProvider(proxyName: group.name, testUrl: group.testUrl),
+      final isTimedOut = ref.watch(
+        delayProvider(
+          proxyName: group.name,
+          testUrl: group.testUrl,
+        ).select((delay) => delay != null && delay < 0),
       );
-      if (delay != null && delay < 0) {
+      if (isTimedOut) {
         timedOut++;
       }
     }

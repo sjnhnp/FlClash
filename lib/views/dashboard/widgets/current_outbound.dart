@@ -214,7 +214,9 @@ class _Cells extends StatelessWidget {
       children: [
         _Cell(
           label: appLocalizations.runTime,
-          value: active ? const _RunTimeValue() : const _Placeholder(),
+          value: active
+              ? const RepaintBoundary(child: _RunTimeValue())
+              : const _Placeholder(),
         ),
         Flexible(
           child: _Cell(

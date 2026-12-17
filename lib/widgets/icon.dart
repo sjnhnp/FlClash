@@ -34,6 +34,8 @@ ImageProvider _iconImage(Uint8List bytes) {
 class _IconBytesCache {
   _IconBytesCache(this.maxBytes);
 
+  static const _maxEntries = 512;
+
   final int maxBytes;
   final _entries = <String, Uint8List?>{};
   var _bytes = 0;
@@ -55,7 +57,7 @@ class _IconBytesCache {
     }
     _entries[key] = value;
     _bytes += size;
-    while (_bytes > maxBytes) {
+    while (_bytes > maxBytes || _entries.length > _maxEntries) {
       remove(_entries.keys.first);
     }
   }

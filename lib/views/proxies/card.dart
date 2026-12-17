@@ -201,7 +201,6 @@ class ProxyCard extends ConsumerWidget {
           child: Card(
             radius: AppCorner.lg,
             enterActionsOnRight: true,
-            key: key,
             onPressed: () => _handleSelect(ref),
             isSelected: inUse,
             padding: const EdgeInsets.symmetric(horizontal: 12),

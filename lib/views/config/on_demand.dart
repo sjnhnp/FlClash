@@ -128,7 +128,7 @@ class _OnDemandViewState extends ConsumerState<OnDemandView>
         },
       ),
     );
-    if (newSSID == null || ssid == newSSID) {
+    if (newSSID == null || ssid == newSSID || !mounted) {
       return;
     }
     ref.read(excludeSSIDsProvider.notifier).update((state) {

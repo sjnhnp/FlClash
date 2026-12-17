@@ -162,18 +162,20 @@ class _OutboundStartToggleState extends State<OutboundStartToggle>
     return _StartPress(
       running: widget.running,
       suspended: widget.suspended,
-      builder: (overlay, focused) => AnimatedBuilder(
-        animation: _progress,
-        builder: (_, child) => CustomPaint(
-          painter: _MorphPainter(
-            progress: _progress.value,
-            color: Color.alphaBlend(ink.withValues(alpha: overlay), fill),
-            shadow: colorScheme.primary.withValues(alpha: 0.3),
-            ring: focused ? focusRingSide(colorScheme, standsOff: true) : null,
+      builder: (overlay, focused) => RepaintBoundary(
+        child: AnimatedBuilder(
+          animation: _progress,
+          builder: (_, child) => CustomPaint(
+            painter: _MorphPainter(
+              progress: _progress.value,
+              color: Color.alphaBlend(ink.withValues(alpha: overlay), fill),
+              shadow: colorScheme.primary.withValues(alpha: 0.3),
+              ring: focused ? focusRingSide(colorScheme, standsOff: true) : null,
+            ),
+            child: child,
           ),
-          child: child,
+          child: glyph,
         ),
-        child: glyph,
       ),
     );
   }
@@ -318,38 +320,40 @@ class _BloomStartToggleState extends State<BloomStartToggle>
     return _StartPress(
       running: widget.running,
       suspended: widget.suspended,
-      builder: (overlay, focused) => AnimatedBuilder(
-        animation: _controller,
-        builder: (_, _) {
-          final time = _controller.value;
-          final disc = _layerAt(time, _discDelay);
-          return CustomPaint(
-            painter: _BloomPainter(
-              cookie: _layerAt(time),
-              disc: disc,
-              color: Color.alphaBlend(ink.withValues(alpha: overlay), primary),
-              discColor: card,
-              ring: focused
-                  ? focusRingSide(colorScheme, standsOff: true)
-                  : null,
-            ),
-            child: SizedBox.square(
-              dimension: size,
-              child: Center(
-                child: GlyphIcon(
-                  glyph,
-                  size: size * _glyphShare,
-                  color: Color.lerp(
-                    ink,
-                    primary,
-                    clampDouble(disc / _glyphOnDisc, 0, 1),
+      builder: (overlay, focused) => RepaintBoundary(
+        child: AnimatedBuilder(
+          animation: _controller,
+          builder: (_, _) {
+            final time = _controller.value;
+            final disc = _layerAt(time, _discDelay);
+            return CustomPaint(
+              painter: _BloomPainter(
+                cookie: _layerAt(time),
+                disc: disc,
+                color: Color.alphaBlend(ink.withValues(alpha: overlay), primary),
+                discColor: card,
+                ring: focused
+                    ? focusRingSide(colorScheme, standsOff: true)
+                    : null,
+              ),
+              child: SizedBox.square(
+                dimension: size,
+                child: Center(
+                  child: GlyphIcon(
+                    glyph,
+                    size: size * _glyphShare,
+                    color: Color.lerp(
+                      ink,
+                      primary,
+                      clampDouble(disc / _glyphOnDisc, 0, 1),
+                    ),
+                    fill: 1,
                   ),
-                  fill: 1,
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }

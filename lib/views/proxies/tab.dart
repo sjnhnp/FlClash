@@ -16,8 +16,6 @@ import 'group_tabs.dart';
 class ProxiesTabView extends ConsumerStatefulWidget {
   const ProxiesTabView({super.key});
 
-  static Map<String, PageStorageKey> pageListStoreMap = {};
-
   @override
   ConsumerState<ProxiesTabView> createState() => ProxiesTabViewState();
 }
@@ -244,10 +242,7 @@ class ProxyGroupView extends ConsumerWidget {
     final profile = ref.read(currentProfileProvider);
     final key =
         '${profile?.id}_${ScrollPositionCacheKey.proxiesTabList.name}_${group.name}';
-    return ProxiesTabView.pageListStoreMap.updateCacheValue(
-      key,
-      () => PageStorageKey(key),
-    );
+    return PageStorageKey(key);
   }
 
   @override

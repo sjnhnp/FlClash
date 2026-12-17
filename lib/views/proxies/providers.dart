@@ -158,8 +158,10 @@ class _ProviderItemState extends ConsumerState<ProviderItem> {
   Future<void> _handleSideLoadProvider() async {
     await globalState.safeRun<void>(() async {
       final platformFile = await picker.pickerFile();
-      if (platformFile == null) return;
-      await _sideLoadProvider(ref, provider, await platformFile.readBytes());
+      if (platformFile == null || !mounted) return;
+      final bytes = await platformFile.readBytes();
+      if (!mounted) return;
+      await _sideLoadProvider(ref, provider, bytes);
     });
   }
 

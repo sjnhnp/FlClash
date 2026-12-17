@@ -177,15 +177,13 @@ class _AccessViewState extends ConsumerState<AccessView>
 
   Future<void> _handleBack() async {
     final res = await dialogs.showSaveChanges();
-    if (res == null) {
+    if (res == null || !mounted) {
       return;
     }
     if (res) {
       _handleSave();
     }
-    if (mounted) {
-      Navigator.of(context).pop();
-    }
+    Navigator.of(context).pop();
   }
 
   AccessControlProps _withSortedList(AccessControlProps accessControl) =>
@@ -215,6 +213,7 @@ class _AccessViewState extends ConsumerState<AccessView>
     final appLocalizations = context.appLocalizations;
     await globalState.safeRun(() async {
       final data = await Clipboard.getData('text/plain');
+      if (!mounted) return;
       final text = data?.text;
       if (text == null) return;
       final list = _parsePackageNames(text);
@@ -402,13 +401,20 @@ class _AccessViewState extends ConsumerState<AccessView>
             allValueList: viewPackageNames.toList(),
           )
         : null;
-    final saved = _withSortedList(
-      ref.watch(vpnSettingProvider.select((state) => state.accessControlProps)),
+    final saved = ref.watch(
+      vpnSettingProvider.select((state) => state.accessControlProps),
     );
+    final savedSet = saved.currentList.toSet();
+    final savedWithoutList = saved.copyWithNewList(const []);
     final hasChanges = ref.watch(
-      accessControlStateProvider.select(
-        (state) => _withSortedList(state) != saved,
-      ),
+      accessControlStateProvider.select((state) {
+        if (state.copyWithNewList(const []) != savedWithoutList) {
+          return true;
+        }
+        final currentSet = state.currentList.toSet();
+        return currentSet.length != savedSet.length ||
+            !currentSet.containsAll(savedSet);
+      }),
     );
     return PopGuard(
       onPop: hasChanges
