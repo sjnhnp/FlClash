@@ -316,11 +316,16 @@ void _applySnifferAndMitm(
       snifferOverride,
     );
   }
-  if (rawConfig['sniffer']?['sniff'] != null) {
-    for (final value in (rawConfig['sniffer']?['sniff'] as Map).values) {
-      if (value['ports'] != null && value['ports'] is List) {
-        value['ports'] =
-            value['ports']?.map((item) => item.toString()).toList() ?? [];
+  final sniffer = rawConfig['sniffer'];
+  if (sniffer is Map) {
+    final sniff = sniffer['sniff'];
+    if (sniff is Map) {
+      for (final value in sniff.values) {
+        if (value is Map && value['ports'] is List) {
+          value['ports'] = (value['ports'] as List)
+              .map((item) => item.toString())
+              .toList();
+        }
       }
     }
   }
@@ -407,8 +412,8 @@ void _applyProviders(
     };
   }
 
-  if (rawConfig['profile'] == null) {
-    rawConfig['profile'] = {};
+  if (rawConfig['profile'] is! Map) {
+    rawConfig['profile'] = <String, dynamic>{};
   }
   confineProviders('proxy-providers', proxiesProviderDirectoryName);
   confineProviders('rule-providers', rulesProviderDirectoryName);
@@ -417,8 +422,8 @@ void _applyProviders(
   rawConfig['profile']['store-selected'] = false;
   rawConfig['geox-url'] = realPatchConfig.geoXUrl.raw;
   rawConfig['global-ua'] = realPatchConfig.globalUa ?? data.defaultUA;
-  if (rawConfig['hosts'] == null) {
-    rawConfig['hosts'] = {};
+  if (rawConfig['hosts'] is! Map) {
+    rawConfig['hosts'] = <String, dynamic>{};
   }
   for (final host in realPatchConfig.hosts.entries) {
     rawConfig['hosts'][host.key] = host.value.splitByMultipleSeparators;

@@ -16,7 +16,7 @@ class AppPath {
   late ResolveOnce<Directory> _dataDir;
   late ResolveOnce<Directory?> _downloadDir;
   late ResolveOnce<Directory> _tempDir;
-  Completer<Directory> cacheDir = Completer();
+  late ResolveOnce<Directory> _cacheDir;
 
   @visibleForTesting
   static Future<Directory> Function() supportDirectory =
@@ -40,16 +40,20 @@ class AppPath {
 
   @visibleForTesting
   Future<void> rebind() async {
-    cacheDir = Completer();
     _bind();
-    await Future.wait([_dataDir.value, _downloadDir.value, _tempDir.value]);
+    await Future.wait([
+      _dataDir.value,
+      _downloadDir.value,
+      _tempDir.value,
+      _cacheDir.value,
+    ]);
   }
 
   void _bind() {
     _dataDir = ResolveOnce(supportDirectory);
     _downloadDir = ResolveOnce(downloadDirectory);
     _tempDir = ResolveOnce(temporaryDirectory);
-    cacheDirectory().then(cacheDir.complete);
+    _cacheDir = ResolveOnce(cacheDirectory);
   }
 
   factory AppPath() {
@@ -105,12 +109,17 @@ class AppPath {
     return join(await homeDirPath, coreTempDirectoryName, 'temp$uniqueId');
   }
 
+  Future<String> get cacheDirPath async {
+    final directory = await _cacheDir.value;
+    return directory.path;
+  }
+
   /// On Android the app's external downloads directory, the one the system
   /// download manager can write to.
   Future<String> get updateDirPath async {
     final directory = system.isAndroid
         ? await downloadDirPath
-        : (await cacheDir.future).path;
+        : await cacheDirPath;
     return join(directory, 'update');
   }
 

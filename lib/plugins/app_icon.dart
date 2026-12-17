@@ -37,11 +37,29 @@ double get hostAppIconBody => system.isMacOS
 /// The empty id is the platform's generic app icon, which also stands in for
 /// an app whose own icon cannot be had.
 abstract class AppIconSource {
+  static const _maxCacheEntries = 512;
+
   final Map<String, ImageProvider?> _icons = {};
   final Map<String, Future<ImageProvider?>> _iconTasks = {};
   final TaskPool _iconPool = TaskPool(maxConcurrentIconLoads);
   final Map<String, ImageProvider?> _ownIcons = {};
   final Map<String, Future<ImageProvider?>> _ownIconTasks = {};
+
+  void _remember(
+    Map<String, ImageProvider?> cache,
+    String id,
+    ImageProvider? icon,
+  ) {
+    cache.remove(id);
+    cache[id] = icon;
+    while (cache.length > _maxCacheEntries) {
+      final oldest = cache.keys.firstWhere(
+        (key) => key.isNotEmpty,
+        orElse: () => cache.keys.first,
+      );
+      cache.remove(oldest);
+    }
+  }
 
   @protected
   Future<String?> loadIconFile(String id);
@@ -79,7 +97,7 @@ abstract class AppIconSource {
       ).wait;
       own = icon == fallback ? null : icon;
     }
-    _ownIcons[id] = own;
+    _remember(_ownIcons, id, own);
     unawaited(_ownIconTasks.remove(id));
     return own;
   }
@@ -89,7 +107,7 @@ abstract class AppIconSource {
     if (icon == null && id.isNotEmpty) {
       icon = await getPackageIcon('');
     }
-    _icons[id] = icon;
+    _remember(_icons, id, icon);
     unawaited(_iconTasks.remove(id));
     return icon;
   }
@@ -123,7 +141,7 @@ class DesktopAppIconSource extends AppIconSource {
   }) : _render = render ?? _renderNative,
        _cacheDir =
            cacheDir ??
-           appPath.cacheDir.future.then((dir) => join(dir.path, 'app_icons'));
+           appPath.cacheDirPath.then((dir) => join(dir, 'app_icons'));
 
   final Future<String?> Function(String path, int size, String cacheDir)
   _render;

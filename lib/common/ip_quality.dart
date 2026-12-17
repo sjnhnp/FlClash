@@ -107,16 +107,33 @@ Future<_Answer> _query(
   CancelToken cancelToken,
   Duration timeout,
 ) async {
+  final requestCancel = CancelToken();
+  unawaited(
+    cancelToken.whenCancel.then((error) {
+      if (!requestCancel.isCancelled) {
+        requestCancel.cancel(error.error);
+      }
+    }),
+  );
   final response = await dio
       .get<String>(
         _urlOf(source, ip),
-        cancelToken: cancelToken,
+        cancelToken: requestCancel,
         options: Options(
           responseType: ResponseType.plain,
+          receiveTimeout: timeout,
           validateStatus: (_) => true,
         ),
       )
-      .timeout(timeout);
+      .timeout(
+        timeout,
+        onTimeout: () {
+          if (!requestCancel.isCancelled) {
+            requestCancel.cancel();
+          }
+          throw TimeoutException('IP quality request timed out', timeout);
+        },
+      );
   if (response.statusCode == HttpStatus.tooManyRequests) {
     throw const _SourceFailure(IpQualitySourceStatus.rateLimited);
   }

@@ -50,6 +50,10 @@ class DAVClient {
     final bytes = await _transport.get(backupFile);
     await io.File(localPath).safeWriteAsBytes(bytes);
   }
+
+  void close({bool force = false}) {
+    _transport.close(force: force);
+  }
 }
 
 class DAVConnectionController extends ValueNotifier<bool?> {
@@ -67,8 +71,10 @@ class DAVConnectionController extends ValueNotifier<bool?> {
   DAVClient? client;
 
   Future<void> update(DAVProps? props) async {
+    final previousClient = client;
     final nextClient = props == null ? null : _createClient(props);
     client = nextClient;
+    previousClient?.close();
 
     final rawProps = props?.copyWith(fileName: '');
     final rawLastProps = _lastProps?.copyWith(fileName: '');
@@ -91,6 +97,8 @@ class DAVConnectionController extends ValueNotifier<bool?> {
   void dispose() {
     _disposed = true;
     _requestId++;
+    client?.close(force: true);
+    client = null;
     super.dispose();
   }
 }

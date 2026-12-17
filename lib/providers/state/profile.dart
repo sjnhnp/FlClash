@@ -42,8 +42,10 @@ Future<TailnetProxies> tailnetTargets(Ref ref, int id) async {
     ),
   );
   if (type == ProfileType.custom) {
-    final groups = ref.watch(proxyGroupsProvider(id)).requireValue;
-    final proxies = ref.watch(customProxiesProvider).requireValue;
+    final (groups, proxies) = await (
+      ref.watch(proxyGroupsProvider(id).future),
+      ref.watch(customProxiesProvider.future),
+    ).wait;
     final names = {for (final group in groups) ...?group.proxies};
     return tailnetProxiesOf({
       'proxy-groups': [
@@ -57,11 +59,8 @@ Future<TailnetProxies> tailnetTargets(Ref ref, int id) async {
   }
   final core = ref.read(coreHandlerProvider);
   if (script != null) {
-    final content = await ref
-        .watch(scriptsProvider)
-        .requireValue
-        .get(script)
-        ?.content;
+    final scripts = await ref.watch(scriptsProvider.future);
+    final content = await scripts.get(script)?.content;
     if (content == null) throw StateError('Missing profile script');
     if (content.isNotEmpty) {
       final raw = await core.readConfig(id, requiredContent: true);

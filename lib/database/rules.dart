@@ -153,14 +153,19 @@ class RulesDao extends DatabaseAccessor<Database> with _$RulesDaoMixin {
   }
 
   Future<Map<int, Set<String>>> targetsNaming(Set<String> names) async {
-    final query = selectOnly(rules, distinct: true)
-      ..addColumns([rules.profileId, rules.ruleTarget])
-      ..where(rules.profileId.isNotNull() & rules.ruleTarget.isIn(names));
+    if (names.isEmpty) {
+      return {};
+    }
     final targets = <int, Set<String>>{};
-    for (final row in await query.get()) {
-      targets
-          .putIfAbsent(row.read(rules.profileId)!, () => {})
-          .add(row.read(rules.ruleTarget)!);
+    for (final chunk in names.chunks(_maxBoundValues)) {
+      final query = selectOnly(rules, distinct: true)
+        ..addColumns([rules.profileId, rules.ruleTarget])
+        ..where(rules.profileId.isNotNull() & rules.ruleTarget.isIn(chunk));
+      for (final row in await query.get()) {
+        targets
+            .putIfAbsent(row.read(rules.profileId)!, () => {})
+            .add(row.read(rules.ruleTarget)!);
+      }
     }
     return targets;
   }

@@ -33,7 +33,10 @@ class PackageContext {
 
   String get buildName => pubspecVersion.split('+').first;
 
-  String get buildNumber => pubspecVersion.split('+').last;
+  String get buildNumber {
+    final parts = pubspecVersion.split('+');
+    return parts.length > 1 ? parts.last : '1';
+  }
 
   String path(String relative) => p.join(root, relative);
 

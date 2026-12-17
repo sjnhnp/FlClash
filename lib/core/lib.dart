@@ -44,6 +44,7 @@ class CoreLib extends CoreBackend {
   void _watchSession() {
     _sessionEvents = _service.frames.events.listen((event) {
       if (event is ChannelDisconnected && _connected && !_closed) {
+        _connected = false;
         _crashController.add(
           coreSessionLostMessage(event.error, currentAppLocalizations),
         );

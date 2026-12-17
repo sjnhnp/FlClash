@@ -38,7 +38,8 @@ class DAVTransport {
     required this.password,
     Dio? dio,
   }) : _base = Uri.parse(uri.trim()),
-       _dio = dio ?? Dio() {
+       _dio = dio ?? Dio(),
+       _ownsDio = dio == null {
     _dio.options
       ..connectTimeout = const Duration(seconds: 8)
       ..sendTimeout = const Duration(seconds: 60)
@@ -51,6 +52,13 @@ class DAVTransport {
   final String password;
   final Uri _base;
   final Dio _dio;
+  final bool _ownsDio;
+
+  void close({bool force = false}) {
+    if (_ownsDio) {
+      _dio.close(force: force);
+    }
+  }
 
   _DigestChallenge? _digest;
   int _digestNonceCount = 0;

@@ -152,9 +152,15 @@ class Profiles extends _$Profiles {
   }
 
   void _reread() {
+    final since = _writes.started;
     database.profilesDao.query().get().then((rows) {
-      if (ref.mounted && _writes.admit()) {
+      if (!ref.mounted) {
+        return;
+      }
+      if (_writes.admit(since: since)) {
         state = rows;
+      } else if (_writes.idle) {
+        _reread();
       }
     }, onError: _reportReread);
   }

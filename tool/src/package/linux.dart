@@ -349,8 +349,9 @@ const appImageSystemLibraries = {
 Set<String> bundledLibraries(String lddOutput) {
   return {
     for (final line in lddOutput.split('\n'))
-      if (line.contains('=>') && line.trim().startsWith('lib'))
-        line.split(' => ')[1].trim().split(' ').first.trim(),
+      if (line.contains(' => ') && line.trim().startsWith('lib'))
+        for (final target in [line.split(' => ')[1].trim().split(' ').first])
+          if (target.startsWith('/')) target,
   }..removeWhere((path) => appImageSystemLibraries.contains(p.basename(path)));
 }
 

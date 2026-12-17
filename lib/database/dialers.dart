@@ -76,14 +76,19 @@ class ProxyDialersDao extends DatabaseAccessor<Database>
   }
 
   Future<Map<int, Set<String>>> targetsNaming(Set<String> names) async {
-    final query = selectOnly(proxyDialers, distinct: true)
-      ..addColumns([proxyDialers.profileId, proxyDialers.target])
-      ..where(proxyDialers.target.isIn(names));
+    if (names.isEmpty) {
+      return {};
+    }
     final targets = <int, Set<String>>{};
-    for (final row in await query.get()) {
-      targets
-          .putIfAbsent(row.read(proxyDialers.profileId)!, () => {})
-          .add(row.read(proxyDialers.target)!);
+    for (final chunk in names.chunks(_maxBoundValues)) {
+      final query = selectOnly(proxyDialers, distinct: true)
+        ..addColumns([proxyDialers.profileId, proxyDialers.target])
+        ..where(proxyDialers.target.isIn(chunk));
+      for (final row in await query.get()) {
+        targets
+            .putIfAbsent(row.read(proxyDialers.profileId)!, () => {})
+            .add(row.read(proxyDialers.target)!);
+      }
     }
     return targets;
   }

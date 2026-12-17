@@ -76,6 +76,11 @@ class UpdateAction extends _$UpdateAction {
   };
 
   Future<UpdateCheckOutcome> _prompt(Map<String, dynamic> release) async {
+    final context = globalState.navigatorKey.currentContext;
+    if (context == null) {
+      _state = const UpdateIdle();
+      return UpdateCheckOutcome.settled;
+    }
     final user = _askedByUser;
     final tag = release['tag_name'] as String;
     final asset = selfUpdateAsset;
@@ -84,11 +89,7 @@ class UpdateAction extends _$UpdateAction {
     try {
       accepted = await dialogs.showMessage(
         title: currentAppLocalizations.discoverNewVersion,
-        message: _releaseSpan(
-          globalState.navigatorKey.currentContext!,
-          tag,
-          release['body'] as String?,
-        ),
+        message: _releaseSpan(context, tag, release['body'] as String?),
         confirmText: asset == null
             ? currentAppLocalizations.goDownload
             : currentAppLocalizations.update,

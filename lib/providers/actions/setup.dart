@@ -502,7 +502,14 @@ class SetupAction extends _$SetupAction
 
   @protected
   void resetCoreTraffic() {
-    _core.api.resetTraffic();
+    unawaited(
+      _core.api.resetTraffic().catchError((Object error) {
+        commonPrint.log(
+          'resetTraffic failed: ${compactError(error)}',
+          logLevel: coreFailureLogLevel(error),
+        );
+      }),
+    );
   }
 
   /// Queued with applies, so one built before it cannot land after it.
