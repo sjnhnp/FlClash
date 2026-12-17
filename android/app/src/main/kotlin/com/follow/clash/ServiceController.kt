@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 
 object ServiceController {
@@ -70,17 +71,18 @@ private class ManagedServiceBinding(
     private val onDisconnected: (String) -> Unit,
 ) : ServiceConnection, ServiceBinding {
     private val serviceState = MutableStateFlow<Result<ManagedService>?>(null)
-    private var isBound = false
+    private val isBound = AtomicBoolean(false)
 
     suspend fun bind() {
         withContext(Dispatchers.Main.immediate) {
             serviceState.value = null
-            isBound = GlobalState.application.bindService(
+            val bound = GlobalState.application.bindService(
                 intent,
                 this@ManagedServiceBinding,
                 Context.BIND_AUTO_CREATE,
             )
-            check(isBound) { "bindService() failed" }
+            isBound.set(bound)
+            check(bound) { "bindService() failed" }
         }
     }
 
@@ -92,8 +94,7 @@ private class ManagedServiceBinding(
 
     override fun unbind() {
         serviceState.value = null
-        if (!isBound) return
-        isBound = false
+        if (!isBound.compareAndSet(true, false)) return
         mainHandler.post {
             runCatching { GlobalState.application.unbindService(this) }
                 .onFailure { GlobalState.log("Unable to unbind background service: $it") }

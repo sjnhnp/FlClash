@@ -10,7 +10,9 @@ use gdk_sys::{
     GDK_WINDOW_STATE_ICONIFIED, GDK_WINDOW_STATE_MAXIMIZED,
 };
 use glib_sys::{gboolean, gpointer, GFALSE, GTRUE};
-use gobject_sys::{GObject, GSignalInvocationHint, GValue, G_CONNECT_AFTER, G_SIGNAL_MATCH_DATA};
+use gobject_sys::{
+    GObject, GSignalInvocationHint, GValue, G_CONNECT_AFTER, G_SIGNAL_MATCH_DATA, G_SIGNAL_MATCH_ID,
+};
 use gtk_sys::{GtkContainer, GtkWidget, GtkWindow};
 use std::cell::Cell;
 use std::ffi::{c_char, c_uint, c_void, CStr};
@@ -563,10 +565,12 @@ unsafe fn find_flutter_window() -> Option<(*mut GtkWindow, *mut GtkWidget)> {
 unsafe fn attach(state: &State, window: *mut GtkWindow, view: *mut GtkWidget) {
     // The engine's delete-event handler consumes the signal first
     // (flutter/engine#40033).
+    let delete_event =
+        gobject_sys::g_signal_lookup(c"delete-event".as_ptr(), gtk_sys::gtk_widget_get_type());
     let engine_handler = gobject_sys::g_signal_handler_find(
         window.cast(),
-        G_SIGNAL_MATCH_DATA,
-        0,
+        G_SIGNAL_MATCH_ID | G_SIGNAL_MATCH_DATA,
+        delete_event,
         0,
         null_mut(),
         null_mut(),

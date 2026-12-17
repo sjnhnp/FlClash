@@ -186,7 +186,12 @@ fn dpi_scale(hwnd: HWND) -> f64 {
     if hwnd.is_null() {
         return 1.0;
     }
-    f64::from(unsafe { GetDpiForWindow(hwnd) }) / DEFAULT_DPI
+    let dpi = unsafe { GetDpiForWindow(hwnd) };
+    if dpi == 0 {
+        1.0
+    } else {
+        f64::from(dpi) / DEFAULT_DPI
+    }
 }
 
 fn show_command(hwnd: HWND) -> u32 {

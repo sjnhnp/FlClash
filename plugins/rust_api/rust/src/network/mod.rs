@@ -44,8 +44,6 @@ pub fn listen(sink: StreamSink<NetworkState, SseCodec>) {
         *current = Some(sink);
     }
     if let Some(signals) = SIGNALS.get_or_init(start) {
-        #[cfg(windows)]
-        platform::refresh();
         let _ = signals.send(Signal::Listen);
     }
 }
@@ -78,6 +76,10 @@ fn run(receiver: Receiver<Signal>) {
     while let Ok(signal) = receiver.recv() {
         if matches!(signal, Signal::Changed) && !settle(&receiver, QUIET, MAX_DELAY) {
             return;
+        }
+        #[cfg(windows)]
+        if !platform::refresh() && matches!(signal, Signal::Changed) {
+            continue;
         }
         let Some(state) = platform::state() else {
             continue;

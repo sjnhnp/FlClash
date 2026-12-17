@@ -421,6 +421,9 @@ fn draw_text(text: &str, x: f64, width: f64, color: &NSColor, font: &NSFont, bou
 // checkmark at the menu font's size is wide, so the mark shrinks to fit.
 fn draw_symbol(image: &NSImage, x: f64, color: &NSColor, max_width: f64, bounds: NSRect) {
     let natural = image.size();
+    if natural.width <= 0.0 || natural.height <= 0.0 {
+        return;
+    }
     let scale = (max_width / natural.width).min(1.0);
     let size = NSSize::new(natural.width * scale, natural.height * scale);
     let rect = NSRect::new(

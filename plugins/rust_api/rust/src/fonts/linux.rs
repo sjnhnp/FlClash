@@ -1,4 +1,5 @@
 use std::ffi::{c_char, c_int, c_void, CStr};
+use std::sync::OnceLock;
 
 #[repr(C)]
 struct FcFontSet {
@@ -22,7 +23,16 @@ struct Fontconfig {
     font_set_destroy: unsafe extern "C" fn(*mut FcFontSet),
 }
 
+static FONTCONFIG: OnceLock<Result<Fontconfig, String>> = OnceLock::new();
+
 impl Fontconfig {
+    fn get() -> Result<&'static Self, String> {
+        FONTCONFIG
+            .get_or_init(Self::load)
+            .as_ref()
+            .map_err(Clone::clone)
+    }
+
     /// Loaded at run time so a desktop without fontconfig gets an empty
     /// picker rather than an app that fails to start.
     fn load() -> Result<Self, String> {
@@ -58,23 +68,35 @@ unsafe fn symbol<F: Copy>(library: *mut c_void, name: &CStr) -> Result<F, String
 }
 
 pub fn families() -> Result<Vec<String>, String> {
-    let fc = Fontconfig::load()?;
+    let fc = Fontconfig::get()?;
     let family = c"family".as_ptr();
     // SAFETY: pattern strings are copied before the set is destroyed.
     unsafe {
         let pattern = (fc.pattern_create)();
         let objects = (fc.object_set_create)();
+        if pattern.is_null() || objects.is_null() {
+            if !objects.is_null() {
+                (fc.object_set_destroy)(objects);
+            }
+            if !pattern.is_null() {
+                (fc.pattern_destroy)(pattern);
+            }
+            return Err("fontconfig failed to allocate query".to_owned());
+        }
         (fc.pattern_add_bool)(pattern, c"scalable".as_ptr(), 1);
         (fc.object_set_add)(objects, family);
         let set = (fc.font_list)(std::ptr::null_mut(), pattern, objects);
         let mut names = Vec::new();
         if !set.is_null() {
-            for index in 0..usize::try_from((*set).nfont).unwrap_or(0) {
-                let mut value: *const c_char = std::ptr::null();
-                if (fc.pattern_get_string)(*(*set).fonts.add(index), family, 0, &mut value)
-                    == FC_MATCH
-                {
-                    names.push(CStr::from_ptr(value).to_string_lossy().into_owned());
+            if !(*set).fonts.is_null() {
+                for index in 0..usize::try_from((*set).nfont).unwrap_or(0) {
+                    let mut value: *const c_char = std::ptr::null();
+                    if (fc.pattern_get_string)(*(*set).fonts.add(index), family, 0, &mut value)
+                        == FC_MATCH
+                        && !value.is_null()
+                    {
+                        names.push(CStr::from_ptr(value).to_string_lossy().into_owned());
+                    }
                 }
             }
             (fc.font_set_destroy)(set);

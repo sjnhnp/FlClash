@@ -1,9 +1,8 @@
 //! flutter/flutter#185394, see "Wrong-size back buffer on macOS" in .agents/flutter-upgrade.md.
 
-use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
 use objc2::{msg_send, sel};
-use objc2_foundation::{NSSize, NSString, NSValue};
+use objc2_foundation::NSSize;
 use std::sync::OnceLock;
 
 type RemoveSurface = unsafe extern "C-unwind" fn(*mut AnyObject, Sel, NSSize) -> *mut AnyObject;
@@ -22,9 +21,12 @@ unsafe extern "C-unwind" fn guarded(
     let Some(object) = surface.as_ref() else {
         return surface;
     };
-    let value: Option<Retained<NSValue>> =
-        msg_send![object, valueForKey: &*NSString::from_str("size")];
-    if value.is_some_and(|value| value.sizeValue() == size) {
+    let responds: bool = msg_send![object, respondsToSelector: sel!(size)];
+    if !responds {
+        return surface;
+    }
+    let surface_size: NSSize = msg_send![object, size];
+    if surface_size == size {
         surface
     } else {
         std::ptr::null_mut()

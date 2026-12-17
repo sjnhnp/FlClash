@@ -1,11 +1,12 @@
 package com.follow.clash.core
 
+import android.net.InetAddresses
+import android.os.Build
 import android.util.Log
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.URI
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -111,7 +112,7 @@ object Core {
             try {
                 client.quickSetup(JsonParser.parseString(initParams), JsonParser.parseString(setupParams), trustsCa)
             } catch (error: Exception) {
-                CompletableFuture.failedFuture(error)
+                CompletableFuture<JsonElement?>().apply { completeExceptionally(error) }
             }
         steps.whenComplete { _, error ->
             callback(error?.let { (it.cause ?: it).message.orEmpty().ifEmpty { "unknown error" } }.orEmpty())
@@ -138,10 +139,27 @@ object Core {
     }
 
     private fun socketAddress(address: String): InetSocketAddress {
-        val uri = URI("tcp://$address")
-        val host = requireNotNull(uri.host) { "Missing host in address: $address" }
-        require(uri.port >= 0) { "Missing port in address: $address" }
-        return InetSocketAddress(InetAddress.getByName(host), uri.port)
+        val separator = address.lastIndexOf(':')
+        require(separator > 0 && separator < address.lastIndex) { "Invalid address: $address" }
+        val rawHost = address.substring(0, separator)
+        val host =
+            if (rawHost.startsWith('[') && rawHost.endsWith(']')) {
+                rawHost.substring(1, rawHost.length - 1)
+            } else {
+                rawHost
+            }
+        require(host.isNotEmpty()) { "Missing host in address: $address" }
+        val port = requireNotNull(address.substring(separator + 1).toIntOrNull()) {
+            "Invalid port in address: $address"
+        }
+        require(port in 0..65535) { "Invalid port in address: $address" }
+        val inetAddress =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                InetAddresses.parseNumericAddress(host)
+            } else {
+                InetAddress.getByName(host)
+            }
+        return InetSocketAddress(inetAddress, port)
     }
 
     private const val TAG = "FlClash"

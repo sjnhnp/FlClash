@@ -115,10 +115,12 @@ static void forward_links(MyApplication* self, gchar** arguments) {
 // Implements GApplication::command_line.
 static gint my_application_command_line(GApplication* application, GApplicationCommandLine* command_line) {
   MyApplication* self = MY_APPLICATION(application);
-  gchar** arguments = g_application_command_line_get_arguments(command_line, nullptr);
+  gint argc = 0;
+  gchar** arguments = g_application_command_line_get_arguments(command_line, &argc);
   if (self->dart_entrypoint_arguments == nullptr) {
-    self->dart_entrypoint_arguments = g_strdupv(arguments + 1);
-  } else {
+    self->dart_entrypoint_arguments =
+        (arguments != nullptr && argc > 1) ? g_strdupv(arguments + 1) : g_new0(gchar*, 1);
+  } else if (arguments != nullptr && argc > 1) {
     forward_links(self, arguments + 1);
   }
   g_strfreev(arguments);

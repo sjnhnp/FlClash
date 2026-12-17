@@ -277,7 +277,10 @@ define_class!(
             let bounds = self.bounds();
             let cap_height = title_font().capHeight();
             let block_height = cap_height + TITLE_LINE_HEIGHT * (lines.len() - 1) as f64;
-            let scale = self.window().map_or(2.0, |window| window.backingScaleFactor());
+            let scale = self
+                .window()
+                .map_or(2.0, |window| window.backingScaleFactor())
+                .max(1.0);
             let mut baseline =
                 (((bounds.size.height - block_height) / 2.0 + cap_height) * scale).round() / scale;
             for line in lines.iter() {

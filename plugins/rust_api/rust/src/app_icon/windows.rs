@@ -192,7 +192,7 @@ impl Variant {
                 variant.pixels = pixels.parse().ok()?;
                 variant.target_size = true;
             } else if let Some(scale) = qualifier.strip_prefix("scale-") {
-                variant.pixels = LOGO_DESIGN_SIZE * scale.parse::<u32>().ok()? / 100;
+                variant.pixels = LOGO_DESIGN_SIZE.checked_mul(scale.parse::<u32>().ok()?)? / 100;
             } else if qualifier == "altform-unplated" {
                 variant.unplated = true;
             } else {
@@ -330,7 +330,14 @@ mod native {
             // SAFETY: an RGBQUAD of zeros.
             bmiColors: unsafe { zeroed() },
         };
-        let mut pixels = vec![0u8; (width * height * 4) as usize];
+        let len = usize::try_from(width)
+            .ok()?
+            .checked_mul(usize::try_from(height).ok()?)?
+            .checked_mul(4)?;
+        if len > 64 * 1024 * 1024 {
+            return None;
+        }
+        let mut pixels = vec![0u8; len];
         // SAFETY: `pixels` holds `height` rows of `width` 32-bit pixels.
         let lines = unsafe {
             GetDIBits(

@@ -204,10 +204,9 @@ fn runtime_directory() -> &'static str {
 /// The unit runs this binary as root at every boot, so one the invoking user
 /// could overwrite would turn a single polkit approval into standing root.
 fn ensure_root_owned(executable: &Path) -> Result<()> {
-    let directory = executable
-        .parent()
-        .context("helper executable has no parent directory")?;
-    for path in [executable, directory] {
+    let canonical = fs::canonicalize(executable)
+        .with_context(|| format!("resolve {}", executable.display()))?;
+    for path in canonical.ancestors() {
         let metadata = fs::metadata(path).with_context(|| format!("inspect {}", path.display()))?;
         if metadata.uid() != 0 || metadata.mode() & 0o022 != 0 {
             bail!(

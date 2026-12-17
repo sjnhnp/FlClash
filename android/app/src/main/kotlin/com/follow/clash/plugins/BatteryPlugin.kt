@@ -43,6 +43,10 @@ class BatteryPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAw
 
     private var lastPublished: Boolean? = null
 
+    private var receiverRegistered = false
+
+    private var observerRegistered = false
+
     private val activityResultListener =
         PluginRegistry.ActivityResultListener { requestCode, _, _ ->
             if (requestCode != REQUEST_CODE) {
@@ -90,26 +94,36 @@ class BatteryPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAw
     }
 
     override fun onListen(arguments: Any?, sink: EventChannel.EventSink) {
+        onCancel(null)
         val ignoring = isIgnoringOptimizations()
         sink.success(ignoring)
         context.registerReceiverCompat(
             allowlistReceiver,
             IntentFilter(ACTION_POWER_SAVE_WHITELIST_CHANGED),
         )
-        context.contentResolver.registerContentObserver(
-            Settings.System.getUriFor(MILLET_NO_RESTRICT_APP),
-            false,
-            saverObserver,
-        )
+        receiverRegistered = true
+        runCatching {
+            context.contentResolver.registerContentObserver(
+                Settings.System.getUriFor(MILLET_NO_RESTRICT_APP),
+                false,
+                saverObserver,
+            )
+            observerRegistered = true
+        }
         events = sink
         lastPublished = ignoring
     }
 
     override fun onCancel(arguments: Any?) {
-        events ?: return
         events = null
-        context.unregisterReceiver(allowlistReceiver)
-        context.contentResolver.unregisterContentObserver(saverObserver)
+        if (receiverRegistered) {
+            receiverRegistered = false
+            runCatching { context.unregisterReceiver(allowlistReceiver) }
+        }
+        if (observerRegistered) {
+            observerRegistered = false
+            runCatching { context.contentResolver.unregisterContentObserver(saverObserver) }
+        }
     }
 
     private fun publish() {

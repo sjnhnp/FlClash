@@ -153,10 +153,10 @@ pub fn find_matching_bracket(rope: &Rope, target_offset: usize) -> Option<usize>
             }
         }
     } else {
-        let mut idx = target_offset;
-        while idx > 0 {
-            idx -= 1;
-            let ch = rope.char(idx);
+        let mut chars = rope.chars_at(target_offset);
+        chars.reverse();
+        for (i, ch) in chars.enumerate() {
+            let idx = target_offset - 1 - i;
             if ch == start_ch {
                 depth += 1;
             } else if ch == matcher {

@@ -6,7 +6,7 @@ use super::emit;
 use crate::api::tray::{TrayContent, TrayItem, TrayItemKind, TraySignalKind};
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
-use std::sync::{mpsc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use windows_sys::core::PCSTR;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
@@ -47,6 +47,7 @@ struct Icon(HICON);
 
 // An HICON is a process-wide handle, not tied to the thread that loaded it.
 unsafe impl Send for Icon {}
+unsafe impl Sync for Icon {}
 
 impl Drop for Icon {
     fn drop(&mut self) {
@@ -56,7 +57,7 @@ impl Drop for Icon {
 
 #[derive(Default)]
 struct State {
-    icon: Option<Icon>,
+    icon: Option<(String, Arc<Icon>)>,
     tool_tip: String,
     menu: Vec<TrayItem>,
     // An add the shell timed out on may still have landed, so `hide` deletes
@@ -78,15 +79,25 @@ static FLUSH_MENUS: OnceLock<Option<unsafe extern "system" fn()>> = OnceLock::ne
 
 pub fn show(content: TrayContent) -> Result<Option<String>, String> {
     let window = window().ok_or("the tray window was not created")?;
-    let icon = load_icon(&content.image.path)
-        .ok_or_else(|| format!("no icon loaded from {}", content.image.path))?;
+    let cached = lock()
+        .icon
+        .as_ref()
+        .filter(|(path, _)| path == &content.image.path)
+        .map(|(_, icon)| Arc::clone(icon));
+    let icon = match cached {
+        Some(icon) => icon,
+        None => Arc::new(
+            load_icon(&content.image.path)
+                .ok_or_else(|| format!("no icon loaded from {}", content.image.path))?,
+        ),
+    };
     let mut state = lock();
-    state.icon = Some(icon);
+    state.icon = Some((content.image.path, Arc::clone(&icon)));
     state.tool_tip = content.tool_tip;
     state.menu = content.menu;
     state.requested = true;
-    let applied =
-        notify(window, &state, !state.visible) || (state.visible && notify(window, &state, true));
+    let applied = notify_with(window, &icon, &state.tool_tip, !state.visible)
+        || (state.visible && notify_with(window, &icon, &state.tool_tip, true));
     if applied {
         state.visible = true;
     } else {
@@ -239,19 +250,12 @@ fn icon_data(window: HWND) -> NOTIFYICONDATAW {
     data
 }
 
-fn notify(window: HWND, state: &State, add: bool) -> bool {
-    let Some(icon) = &state.icon else {
-        return false;
-    };
+fn notify_with(window: HWND, icon: &Icon, tool_tip: &str, add: bool) -> bool {
     let mut data = icon_data(window);
     data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     data.uCallbackMessage = WM_TRAY;
     data.hIcon = icon.0;
-    let tip: Vec<u16> = state
-        .tool_tip
-        .encode_utf16()
-        .take(data.szTip.len() - 1)
-        .collect();
+    let tip: Vec<u16> = tool_tip.encode_utf16().take(data.szTip.len() - 1).collect();
     data.szTip[..tip.len()].copy_from_slice(&tip);
     let action = if add { NIM_ADD } else { NIM_MODIFY };
     unsafe { Shell_NotifyIconW(action, &data) != 0 }
@@ -259,12 +263,34 @@ fn notify(window: HWND, state: &State, add: bool) -> bool {
 
 // An add that timed out may still have landed, so modify goes first.
 fn restore(window: HWND) {
+    let snapshot = {
+        let state = lock();
+        if !state.requested {
+            None
+        } else {
+            state
+                .icon
+                .as_ref()
+                .map(|(_, icon)| (Arc::clone(icon), state.tool_tip.clone()))
+        }
+    };
+    let Some((icon, tool_tip)) = snapshot else {
+        unsafe { KillTimer(window, RETRY_TIMER) };
+        return;
+    };
+    let applied = notify_with(window, &icon, &tool_tip, false)
+        || notify_with(window, &icon, &tool_tip, true);
     let mut state = lock();
     if !state.requested {
+        if applied {
+            let mut data = icon_data(window);
+            data.uFlags = 0;
+            unsafe { Shell_NotifyIconW(NIM_DELETE, &data) };
+        }
         unsafe { KillTimer(window, RETRY_TIMER) };
         return;
     }
-    if notify(window, &state, false) || notify(window, &state, true) {
+    if applied {
         state.visible = true;
         unsafe { KillTimer(window, RETRY_TIMER) };
     } else {

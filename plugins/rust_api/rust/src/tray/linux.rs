@@ -10,11 +10,12 @@ use std::ffi::{CStr, CString};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::ptr::null_mut;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
 const RETRY_INTERVAL: Duration = Duration::from_secs(2);
+const MAX_RETRY_INTERVAL: Duration = Duration::from_secs(60);
 
 enum Command {
     Show(Item),
@@ -22,6 +23,7 @@ enum Command {
 }
 
 static COMMANDS: OnceLock<Option<UnboundedSender<Command>>> = OnceLock::new();
+static ICON_CACHE: Mutex<Option<(String, Result<Icon, String>)>> = Mutex::new(None);
 
 pub fn show(content: TrayContent) -> Result<Option<String>, String> {
     let (item, degraded) = prepare(content)?;
@@ -37,11 +39,27 @@ fn prepare(content: TrayContent) -> Result<(Item, Option<String>), String> {
     if !file.is_file() {
         return Err(format!("no icon file at {}", content.image.path));
     }
-    let (pixmap, degraded) = match load_icon(file) {
+    let (pixmap, degraded) = match cached_icon(&content.image.path, file) {
         Ok(icon) => (vec![icon], None),
         Err(reason) => (Vec::new(), Some(reason)),
     };
     Ok((Item { content, pixmap }, degraded))
+}
+
+fn cached_icon(path: &str, file: &Path) -> Result<Icon, String> {
+    if let Some((cached_path, cached_result)) = ICON_CACHE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+    {
+        if cached_path == path {
+            return cached_result.clone();
+        }
+    }
+    let loaded = load_icon(file);
+    *ICON_CACHE.lock().unwrap_or_else(PoisonError::into_inner) =
+        Some((path.to_owned(), loaded.clone()));
+    loaded
 }
 
 pub fn set_title(_title: String) -> bool {
@@ -79,11 +97,15 @@ fn commands() -> Option<&'static UnboundedSender<Command>> {
 async fn serve(mut inbox: UnboundedReceiver<Command>) {
     let mut shown: Option<Handle<Item>> = None;
     let mut unshown: Option<Item> = None;
+    let mut retry_delay = RETRY_INTERVAL;
     loop {
         let next = match unshown.take() {
             Some(wanted) => tokio::select! {
-                command = inbox.recv() => command,
-                () = tokio::time::sleep(RETRY_INTERVAL) => Some(Command::Show(wanted)),
+                command = inbox.recv() => {
+                    retry_delay = RETRY_INTERVAL;
+                    command
+                }
+                () = tokio::time::sleep(retry_delay) => Some(Command::Show(wanted)),
             },
             None => inbox.recv().await,
         };
@@ -91,6 +113,7 @@ async fn serve(mut inbox: UnboundedReceiver<Command>) {
             return;
         };
         while let Ok(newer) = inbox.try_recv() {
+            retry_delay = RETRY_INTERVAL;
             command = newer;
         }
         match command {
@@ -107,12 +130,19 @@ async fn serve(mut inbox: UnboundedReceiver<Command>) {
                 }
                 if let Some(wanted) = pending {
                     match wanted.clone().assume_sni_available(true).spawn().await {
-                        Ok(handle) => shown = Some(handle),
-                        Err(_) => unshown = Some(wanted),
+                        Ok(handle) => {
+                            shown = Some(handle);
+                            retry_delay = RETRY_INTERVAL;
+                        }
+                        Err(_) => {
+                            unshown = Some(wanted);
+                            retry_delay = (retry_delay * 2).min(MAX_RETRY_INTERVAL);
+                        }
                     }
                 }
             }
             Command::Hide => {
+                retry_delay = RETRY_INTERVAL;
                 if let Some(handle) = shown.take() {
                     handle.shutdown().await;
                 }
@@ -254,13 +284,13 @@ fn load_icon(file: &Path) -> Result<Icon, String> {
         if gdk_pixbuf_sys::gdk_pixbuf_get_bits_per_sample(pixbuf) != 8 {
             Err(format!("{} is not 8 bits per sample", file.display()))
         } else {
-            Ok(argb_icon(
+            argb_icon(
                 gdk_pixbuf_sys::gdk_pixbuf_get_width(pixbuf),
                 gdk_pixbuf_sys::gdk_pixbuf_get_height(pixbuf),
                 gdk_pixbuf_sys::gdk_pixbuf_get_rowstride(pixbuf) as usize,
                 gdk_pixbuf_sys::gdk_pixbuf_get_n_channels(pixbuf) as usize,
                 pixels,
-            ))
+            )
         }
     };
     unsafe { gobject_sys::g_object_unref(pixbuf.cast()) };
@@ -269,20 +299,45 @@ fn load_icon(file: &Path) -> Result<Icon, String> {
 
 // `pixels` is gdk-pixbuf's layout: straight-alpha RGB(A) rows `rowstride`
 // apart, the last one unpadded. SNI wants ARGB32 in network byte order.
-fn argb_icon(width: i32, height: i32, rowstride: usize, channels: usize, pixels: &[u8]) -> Icon {
-    let row_bytes = width as usize * channels;
-    let mut data = Vec::with_capacity(width as usize * height as usize * 4);
-    for row in pixels.chunks(rowstride).take(height as usize) {
+fn argb_icon(
+    width: i32,
+    height: i32,
+    rowstride: usize,
+    channels: usize,
+    pixels: &[u8],
+) -> Result<Icon, String> {
+    let (Ok(w), Ok(h)) = (usize::try_from(width), usize::try_from(height)) else {
+        return Err("invalid icon dimensions".to_owned());
+    };
+    if w == 0 || h == 0 || (channels != 3 && channels != 4) {
+        return Err("unsupported icon geometry".to_owned());
+    }
+    let row_bytes = w
+        .checked_mul(channels)
+        .ok_or_else(|| "icon row size overflow".to_owned())?;
+    let min_bytes = (h - 1)
+        .checked_mul(rowstride)
+        .and_then(|offset| offset.checked_add(row_bytes))
+        .ok_or_else(|| "icon buffer size overflow".to_owned())?;
+    if rowstride < row_bytes || pixels.len() < min_bytes {
+        return Err("icon buffer is shorter than its geometry".to_owned());
+    }
+    let capacity = w
+        .checked_mul(h)
+        .and_then(|count| count.checked_mul(4))
+        .ok_or_else(|| "icon output size overflow".to_owned())?;
+    let mut data = Vec::with_capacity(capacity);
+    for row in pixels.chunks(rowstride).take(h) {
         for pixel in row[..row_bytes].chunks_exact(channels) {
             let alpha = if channels == 4 { pixel[3] } else { u8::MAX };
             data.extend_from_slice(&[alpha, pixel[0], pixel[1], pixel[2]]);
         }
     }
-    Icon {
+    Ok(Icon {
         width,
         height,
         data,
-    }
+    })
 }
 
 #[cfg(test)]
@@ -355,7 +410,7 @@ mod tests {
             1, 2, 3, 4, 5, 6, 7, 8, 0xee, 0xee, //
             9, 10, 11, 12, 13, 14, 15, 16,
         ];
-        let icon = argb_icon(2, 2, 10, 4, &pixels);
+        let icon = argb_icon(2, 2, 10, 4, &pixels).unwrap();
         assert_eq!((icon.width, icon.height), (2, 2));
         assert_eq!(
             icon.data,
@@ -366,7 +421,7 @@ mod tests {
     #[test]
     fn rgb_without_alpha_is_opaque() {
         let pixels = [1, 2, 3, 0, 4, 5, 6];
-        let icon = argb_icon(1, 2, 4, 3, &pixels);
+        let icon = argb_icon(1, 2, 4, 3, &pixels).unwrap();
         assert_eq!(icon.data, [0xff, 1, 2, 3, 0xff, 4, 5, 6]);
     }
 

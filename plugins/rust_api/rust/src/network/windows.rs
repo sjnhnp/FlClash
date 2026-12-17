@@ -80,7 +80,7 @@ fn ip_of(address: &SOCKADDR_INET) -> Option<IpAddr> {
 fn connected_interfaces() -> Option<HashMap<(u64, u16), u32>> {
     let mut table: *mut MIB_IPINTERFACE_TABLE = null_mut();
     unsafe {
-        if GetIpInterfaceTable(AF_UNSPEC, &mut table) != ERROR_SUCCESS {
+        if GetIpInterfaceTable(AF_UNSPEC, &mut table) != ERROR_SUCCESS || table.is_null() {
             return None;
         }
         let rows =
@@ -98,7 +98,7 @@ fn connected_interfaces() -> Option<HashMap<(u64, u16), u32>> {
 fn default_routes(connected: &HashMap<(u64, u16), u32>) -> Option<Vec<DefaultRoute>> {
     let mut table: *mut MIB_IPFORWARD_TABLE2 = null_mut();
     unsafe {
-        if GetIpForwardTable2(AF_UNSPEC, &mut table) != ERROR_SUCCESS {
+        if GetIpForwardTable2(AF_UNSPEC, &mut table) != ERROR_SUCCESS || table.is_null() {
             return None;
         }
         let rows =
@@ -125,7 +125,7 @@ fn default_routes(connected: &HashMap<(u64, u16), u32>) -> Option<Vec<DefaultRou
 fn addresses(connected: &HashMap<(u64, u16), u32>) -> Option<BTreeSet<(u64, IpAddr, u8)>> {
     let mut table: *mut MIB_UNICASTIPADDRESS_TABLE = null_mut();
     unsafe {
-        if GetUnicastIpAddressTable(AF_UNSPEC, &mut table) != ERROR_SUCCESS {
+        if GetUnicastIpAddressTable(AF_UNSPEC, &mut table) != ERROR_SUCCESS || table.is_null() {
             return None;
         }
         let rows =
@@ -162,18 +162,12 @@ pub fn refresh() -> bool {
         .is_ok_and(|mut known| moved(&mut known, read()))
 }
 
-unsafe fn notify_if_moved(context: *const c_void) {
-    if refresh() {
-        unsafe { &*context.cast::<Notifier>() }.changed();
-    }
-}
-
 unsafe extern "system" fn interface_changed(
     context: *const c_void,
     _row: *const MIB_IPINTERFACE_ROW,
     _kind: MIB_NOTIFICATION_TYPE,
 ) {
-    unsafe { notify_if_moved(context) };
+    unsafe { &*context.cast::<Notifier>() }.changed();
 }
 
 unsafe extern "system" fn address_changed(
@@ -181,7 +175,7 @@ unsafe extern "system" fn address_changed(
     _row: *const MIB_UNICASTIPADDRESS_ROW,
     _kind: MIB_NOTIFICATION_TYPE,
 ) {
-    unsafe { notify_if_moved(context) };
+    unsafe { &*context.cast::<Notifier>() }.changed();
 }
 
 unsafe extern "system" fn route_changed(
@@ -189,7 +183,7 @@ unsafe extern "system" fn route_changed(
     _row: *const MIB_IPFORWARD_ROW2,
     _kind: MIB_NOTIFICATION_TYPE,
 ) {
-    unsafe { notify_if_moved(context) };
+    unsafe { &*context.cast::<Notifier>() }.changed();
 }
 
 /// The three registrations live for the process and call back on system

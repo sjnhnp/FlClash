@@ -148,7 +148,7 @@ class WifiSsidPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
             result.error(ERROR_UNAVAILABLE, "Context not available", null)
             return
         }
-        refreshWifiNetworkCallback()
+        registerWifiNetworkCallback()
         forgetGrantedDenials(ctx)
         result.success(
             if (missingPermission(ctx) == null) PERMISSION_GRANTED else PERMISSION_DENIED,
@@ -294,6 +294,10 @@ class WifiSsidPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
             val ssid = currentSsid()
             if (ssid != null) {
                 result.success(ssid)
+                return
+            }
+            if (wifiManager?.isWifiEnabled == false) {
+                result.success(null)
                 return
             }
             pendingSsidResults.add(result)

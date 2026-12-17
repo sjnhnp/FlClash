@@ -32,16 +32,22 @@ object SystemCaStore {
         val certificate = parse(der)
         val store = KeyStore.getInstance("AndroidCAStore").apply { load(null) }
         val hash = subjectHash(certificate)
-        val system = generateSequence(0) { it + 1 }
-            .map { store.getCertificate("system:$hash.$it") }
-            .takeWhile { it != null }
-            .any { it == certificate }
         return mapOf(
-            "user" to (store.getCertificateAlias(certificate)?.startsWith("user:") == true),
-            "system" to system,
+            "user" to containsCertificate(store, "user", hash, certificate),
+            "system" to containsCertificate(store, "system", hash, certificate),
             "root" to rootAvailable(),
         )
     }
+
+    private fun containsCertificate(
+        store: KeyStore,
+        prefix: String,
+        hash: String,
+        certificate: X509Certificate,
+    ): Boolean = generateSequence(0) { it + 1 }
+        .map { store.getCertificate("$prefix:$hash.$it") }
+        .takeWhile { it != null }
+        .any { it == certificate }
 
     /** What the app's own check counts as ready: the CA is in the user or the system store. */
     fun trusts(pem: String): Boolean = locate(pem.toByteArray()).let { it["user"] == true || it["system"] == true }

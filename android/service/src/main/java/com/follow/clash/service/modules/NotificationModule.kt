@@ -50,7 +50,13 @@ internal class NotificationModule(
     private val service: Service,
     private val scope: CoroutineScope,
 ) : ServiceModule {
+    private val lock = Any()
+    private var stopped = false
+
     override fun start() {
+        synchronized(lock) {
+            stopped = false
+        }
         service.ensureNotificationChannel()
         update(ServiceConfig.notificationParams.value.extended(idleSpeedText))
         scope.launch {
@@ -105,7 +111,8 @@ internal class NotificationModule(
 
     private val stopIntent by lazy { QuickAction.STOP.quickIntent.toPendingIntent }
 
-    private fun update(params: ExtendedNotificationParams) {
+    private fun update(params: ExtendedNotificationParams) = synchronized(lock) {
+        if (stopped) return
         service.startForeground(
             with(notificationBuilder) {
                 setContentTitle(params.title)
@@ -120,7 +127,8 @@ internal class NotificationModule(
     }
 
     @Suppress("DEPRECATION")
-    override fun stop() {
+    override fun stop() = synchronized(lock) {
+        stopped = true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             service.stopForeground(STOP_FOREGROUND_REMOVE)
         } else {
