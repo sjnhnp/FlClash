@@ -1,0 +1,169 @@
+# Fork Customizations & Smart Upstream Merge Guide
+
+This document tracks every customization maintained in this fork (`sjnhnp/FlClash`) relative to upstream (`concord-net/FlClash`) and defines the merge strategy so upstream updates can be integrated cleanly while preserving fork customizations.
+
+## 1. Customization Protection Architecture
+
+Customizations are divided into two tiers:
+
+1. **Fork-Owned Additive Files (Zero Upstream Conflict Zone)**
+   These files do not exist upstream and are completely isolated from upstream edits:
+   - `.github/workflows/custom-release.yaml` — Manual GitHub Actions build & release workflow with per-client platform selection and automatic version incrementing.
+   - `CUSTOMIZATION.md` — This customization registry and upstream merge playbook.
+   - Upstream CI workflows (`.github/workflows/build.yaml`, `pages.yaml`, `issue-gate.yaml`) and templates (`.github/release_template.md`, `homebrew_cask_template.rb`) are intentionally left untouched so upstream merges never conflict on them and all upstream CI contract tests stay green.
+   - Fork-specific runtime branding (`lib/common/constant.dart`'s `repository`) is patched dynamically at CI build time inside `.github/workflows/custom-release.yaml` rather than committed, eliminating recurring merge conflicts.
+
+2. **Cross-Platform Performance, Stability & Bugfix Patches**
+   Surgical improvements applied to shared Dart, Flutter UI, Android Kotlin, Windows/Linux C++, and Rust native code. When merging upstream, any hunk that upstream has already fixed or redesigned should prefer upstream's version; any hunk still missing upstream should be retained.
+
+---
+
+## 2. Manual Release Workflow (`.github/workflows/custom-release.yaml`)
+
+Trigger manually from GitHub → **Actions** → **custom-release** → **Run workflow**.
+
+### Inputs
+
+| Input | Default | Description |
+| --- | --- | --- |
+| `version` | `""` (empty) | Explicit version (`0.9.7`, `v0.9.7`, `v0.9.7-pre.1`, `v0.9.7-pre.1+1`). Leave empty to auto-increment. |
+| `release_type` | `prerelease` | `prerelease`, `stable`, `draft`, or `artifact-only` (downloads only, no GitHub Release). |
+| `android` | `false` | Build Android APKs (`arm64`, `armv7`, `amd64`). |
+| `windows_amd64` | `true` | Build Windows x64 (`exe` + `zip`). |
+| `windows_arm64` | `false` | Build Windows ARM64 (`exe` + `zip`). |
+| `macos_arm64` | `false` | Build macOS Apple Silicon (`dmg`). |
+| `macos_amd64` | `false` | Build macOS Intel (`dmg`, Impeller disabled per upstream). |
+| `linux_amd64` | `false` | Build Linux x64 (`deb`, `appimage`, `rpm`). |
+| `linux_arm64` | `false` | Build Linux ARM64 (`deb`, `appimage`, `rpm`). |
+| `all_platforms` | `false` | Build all 7 client targets (overrides individual checkboxes). |
+
+### Auto-Increment Rules (When `version` Is Left Empty)
+
+The `plan` job scans `pubspec.yaml`, all local/fetched `v*` git tags, and existing GitHub Releases in the current repository:
+
+- **`prerelease` mode**:
+  - If an unpublished prerelease series `vX.Y.Z-pre.N` already exceeds the highest stable version, increments to `vX.Y.Z-pre.(N+1)`.
+  - Otherwise bumps the patch digit of the highest stable version to `vX.Y.(Z+1)-pre.1`.
+- **`stable` / `draft` / `artifact-only` mode**:
+  - If a prerelease series `vX.Y.Z-pre.N` exceeds the highest stable version, promotes it to `vX.Y.Z`.
+  - Otherwise bumps the patch digit to `vX.Y.(Z+1)`.
+- **Build number (`+N`)**: Monotonically computed as `max(UTC YYYYMMDDHH, committed_build + 1)` so Android `versionCode` never regresses.
+
+### Zero-Drift Upstream Sync
+
+- Toolchain pins (`FLUTTER_VERSION`, `GO_VERSION`, `NDK_VERSION`, `LLVM_MINGW_VERSION`, `LLVM_MINGW_SHA256`, `CA_BUNDLE`, `CA_BUNDLE_SHA256`) are read dynamically from `.github/workflows/build.yaml` at runtime via `yq`. Merging upstream toolchain bumps automatically updates `custom-release.yaml` without editing it.
+- **Android signing**: If repository secrets (`KEYSTORE`, `KEY_ALIAS`, `STORE_PASSWORD`, `KEY_PASSWORD`) are configured, APKs are release-signed; otherwise the workflow emits a notice and falls back cleanly to Gradle debug signing without crashing on a 0-byte keystore.
+- **In-app updater**: At build time only, `lib/common/constant.dart` is patched to `$GITHUB_REPOSITORY` so built fork binaries check this fork's Releases instead of upstream.
+- **Subset merging**: Uses `dart tool/package.dart merge` for any subset of 1–7 targets and runs `dart tool/package.dart check` only when all 7 targets are built.
+
+---
+
+## 3. Inventory of Fork Bugfix & Performance Patches
+
+### Android Native (`android/`)
+- `android/core/src/main/java/com/follow/clash/core/Core.kt`:
+  - Replaced Java 9 / API 31-only `CompletableFuture.failedFuture(error)` with API 24-compatible `CompletableFuture<JsonElement?>().apply { completeExceptionally(error) }` to prevent `NoSuchMethodError` crashes on Android 7–11.
+  - Replaced `URI("tcp://$address")` + `InetAddress.getByName` in `socketAddress()` with allocation-free parsing + `InetAddresses.parseNumericAddress` on API 29+ (avoiding per-connection URI overhead and accidental DNS lookups).
+- `android/service/src/main/java/com/follow/clash/service/modules/NotificationModule.kt`:
+  - Synchronized `update()` and `stop()` with a `stopped` guard so an in-flight background coroutine cannot call `startForeground()` after `stopForeground()`.
+- `android/app/src/main/kotlin/com/follow/clash/plugins/WifiSsidPlugin.kt`:
+  - Short-circuit `getSsid()` immediately when Wi-Fi is disabled instead of stalling 3 s on timeout; avoid clearing cached Wi-Fi info in `checkPermission()`.
+- `android/app/src/main/kotlin/com/follow/clash/plugins/BatteryPlugin.kt`:
+  - Guard against duplicate listener registration and partial registration leaks when registering the Xiaomi `MILLET_NO_RESTRICT_APP` content observer.
+- `android/app/src/main/kotlin/com/follow/clash/ServiceController.kt`:
+  - Made `ManagedServiceBinding.isBound` an `AtomicBoolean` to prevent cross-thread races and double `unbindService()` calls.
+- `android/app/src/main/kotlin/com/follow/clash/SystemCaStore.kt`:
+  - Used direct hashed alias lookup for both `user:` and `system:` stores instead of scanning all ~150 system CAs via `getCertificateAlias()`.
+
+### Desktop Native C++ (`windows/`, `linux/`)
+- `windows/runner/utils.cpp`: Fixed unsigned underflow (`0 - 1 = 0xFFFFFFFF`) in `Utf8FromUtf16()` on invalid UTF-16 input that triggered a 4 GiB allocation crash.
+- `windows/runner/flutter_window.cpp`: Guarded `WM_FONTCHANGE` null-dereference when `flutter_controller_` is null and ensured `WM_DESTROY` still reaches `flclash_window_message` during teardown.
+- `linux/runner/my_application.cc`: Guarded `arguments + 1` against out-of-bounds read when `argc <= 1`.
+
+### Rust Native (`plugins/rust_api/`, `services/helper/`)
+- `plugins/rust_api/rust/src/network/windows.rs` & `mod.rs`: Moved `GetIpInterfaceTable` / `GetIpForwardTable2` / `GetUnicastIpAddressTable` / `GetAdaptersAddresses` out of Windows IP Helper notification callbacks onto the debounced `network-watch` thread (preventing Win32 documented callback deadlocks and burst storms), plus null-pointer guards on MIB tables.
+- `plugins/rust_api/rust/src/tray/windows.rs`: Cached `Arc<Icon>` by path to eliminate disk `LoadImageW` on every menu refresh, and dropped `STATE` mutex before `Shell_NotifyIconW` inside `restore()` to prevent UI-thread freezes when Explorer stalls.
+- `plugins/rust_api/rust/src/app_icon/windows.rs`: Checked integer multiplications and capped allocation size before `GetDIBits` to prevent heap buffer overflow on malformed icon bitmaps.
+- `plugins/rust_api/rust/src/window/windows/mod.rs`: Guarded `dpi_scale()` against division by zero when `GetDpiForWindow` returns `0`.
+- `plugins/rust_api/rust/src/window/macos/back_buffer.rs`: Replaced per-frame KVC `NSString` + `NSValue` boxing with direct `respondsToSelector:` + `size` message send.
+- `plugins/rust_api/rust/src/tray/macos/menu.rs` & `status.rs`: Guarded `draw_symbol()` against zero-size `NSImage` and `backingScaleFactor()` against `0.0`.
+- `plugins/rust_api/rust/src/wifi/linux.rs`: Short-circuited D-Bus SSID backends (`NetworkManager` → `iwd` → `connman`) instead of eagerly awaiting all three.
+- `plugins/rust_api/rust/src/tray/linux.rs`: Cached decoded tray icon by path, validated `argb_icon` buffer geometry to prevent release aborts, and added exponential backoff (2 s → 60 s) on failed SNI spawn retries.
+- `plugins/rust_api/rust/src/window/linux.rs`: Matched `G_SIGNAL_MATCH_ID | G_SIGNAL_MATCH_DATA` on `delete-event` when disconnecting the engine's handler.
+- `plugins/rust_api/rust/src/fonts/windows.rs` & `linux.rs`: Cached `dwrite.dll` / `libfontconfig.so.1` handles in `OnceLock` (eliminating refcount leaks per call) and added null checks for Fontconfig allocations.
+- `plugins/rust_api/rust/src/editor/folds.rs`: Changed backward bracket search from `O(N log N)` `rope.char(idx)` indexing to `O(N)` reversed rope iterator.
+- `services/helper/src/service/linux.rs`: Canonicalized helper executable and verified root ownership & non-writability across all ancestor directories up to `/`.
+
+### Dart Core, Providers, Database & Packaging (`lib/`, `tool/`)
+- `lib/common/compute.dart`: Added cycle detection (`visited` set) in `getRealSelectedProxyState()` to prevent `StackOverflowError` on cyclic proxy group selections.
+- `lib/common/task.dart`: Guarded non-Map / null `sniffer.sniff` values (e.g., `TLS:` with no ports), `profile`, and `hosts` during profile generation.
+- `lib/core/lib.dart`: Cleared `_connected = false` in `CoreLib._watchSession()` on unexpected `ChannelDisconnected`.
+- `lib/providers/state/profile.dart`: Replaced `.requireValue` on loading Drift stream providers with `await ...future` in `tailnetTargets`.
+- `lib/providers/database.dart`: Added `since = _writes.started` check in `Profiles._reread()` to prevent stale DB reads from overwriting newer optimistic writes.
+- `lib/providers/actions/setup.dart`: Caught async errors from fire-and-forget `_core.api.resetTraffic()`.
+- `lib/core/desktop/launcher.dart`: Switched `process.stderr` decoding to streaming `Utf8Decoder(allowMalformed: true)` with `onError`.
+- `lib/common/webdav.dart` & `lib/common/dav_client.dart`: Added `close()` on owned `Dio` transport and closed previous/current clients in `DAVConnectionController.update()` and `dispose()`.
+- `lib/common/future.dart`, `lib/common/path.dart`, `lib/plugins/app_icon.dart`: Cleared failed `_pending` in `ResolveOnce`, migrated `AppPath.cacheDir` to `ResolveOnce` (exposed via `cacheDirPath`), and bounded `AppIconSource` icon caches (LRU 512).
+- `lib/common/lock.dart`: Opened lock file in `FileMode.append` and closed `RandomAccessFile` on lock failure to prevent FD leaks.
+- `lib/common/ip_quality.dart`: Added per-request child `CancelToken` cancelled on timeout so hung HTTP sockets close immediately.
+- `lib/database/rules.dart`, `dialers.dart`, `table_ext.dart`: Chunked `targetsNaming()` queries by `_maxBoundValues` (900) for SQLite `< 3.32`, and removed spurious `async` from synchronous `TableInfoExt.setAll()`.
+- `lib/providers/actions/update.dart`: Guarded `globalState.navigatorKey.currentContext` against null before showing update prompt.
+- `tool/src/package/context.dart` & `linux.dart`: Guarded `buildNumber` when `+` is absent and skipped `not found` entries in AppImage `ldd` parsing.
+
+### Flutter UI, Rendering Performance & Lifecycle (`lib/`)
+- `lib/views/dashboard/widgets/card.dart`: Replaced full-area `ShaderMask(BlendMode.dstIn)` offscreen `saveLayer` in `DashboardFadeOut` with a bottom gradient overlay on opaque cards.
+- `lib/pages/editor_view.dart`: Added equality check before reassigning `_lineNumberStyle` so `CodeForge` does not rebuild full layout & syntax highlighting on every parent rebuild.
+- `lib/views/dashboard/widgets/current_outbound.dart`, `traffic.dart`, `current_outbound_toggle.dart`, `lib/views/connection/capture_overview.dart`, `lib/features/ip_quality/ip_score.dart`: Added `RepaintBoundary` isolation around 1 Hz timers, line charts, and animated `CustomPaint` dials/buttons, and scoped 1 Hz traffic watches inside `Consumer` beneath static `DashboardCard` shells.
+- `lib/views/dashboard/dashboard.dart`: Derived `_Layout` via `_dashboardLayoutProvider` so desktop window dragging only rebuilds the dashboard when the layout tier actually changes.
+- `lib/features/connection/tracker_timeline.dart`, `lib/views/dashboard/widgets/proxy_groups.dart`, `lib/views/access.dart`: Narrowed provider watches with `.select(...)` and replaced per-tap `O(N log N)` list sorting in `AccessView` with `O(N)` set comparison.
+- `lib/views/connection/requests.dart`: Prevented duplicate stacked `RequestsDetailSheet` routes and selection loss on rapid taps or split-layout transitions.
+- `lib/pages/home.dart`, `lib/views/proxies/list.dart`, `lib/views/proxies/card.dart`, `lib/views/proxies/tab.dart`, `lib/widgets/icon.dart`, `lib/pages/editor.dart`, `lib/views/connection/capture_hosts.dart`, `lib/pages/scan_overlay.dart`, `lib/views/logs.dart`: Fixed missing `hasClients` guards, removed duplicate inner `Key`s and unbounded `ProxiesTabView.pageListStoreMap`, capped `_IconBytesCache` entries, cleaned up `CodeForgeController` listener, moved `sheetScrollController` into `initState()`, added `contrast` to `ScanEffectPainter.shouldRepaint`, and clamped `LogsView` scrollbar hint index.
+- Async-gap `mounted` / `context.mounted` guards added in `mitm_exchange_menu.dart`, `access.dart`, `group_fields.dart`, `rules.dart`, `added_rules.dart`, `custom/providers.dart`, `on_demand.dart`, `proxies/providers.dart`, `config/providers.dart`, and `list_item.dart`.
+
+---
+
+## 4. Smart Upstream Merge Procedure
+
+### One-Time Setup (Per Clone)
+
+```bash
+git remote add upstream https://github.com/concord-net/FlClash.git
+git config merge.ours.driver true
+```
+
+> **Note on `.gitattributes` `merge=ours`**: `.gitattributes` marks fork-owned files (`CUSTOMIZATION.md`, `.github/workflows/custom-release.yaml`) with `merge=ours`. This works in local clones that run `git config merge.ours.driver true`; GitHub's web "Sync fork" UI ignores custom merge drivers, which is why keeping fork features in **additive-only files** is the primary defense.
+
+### Syncing Upstream (`concord-net/FlClash`) Safely
+
+```bash
+git fetch upstream --tags
+git checkout main
+git merge upstream/main
+```
+
+### Smart Conflict Resolution Rules
+
+If `git merge upstream/main` reports any conflicts:
+
+1. **Fork-owned files** (`.github/workflows/custom-release.yaml`, `CUSTOMIZATION.md`, `.gitattributes`):
+   - Always keep our version (`git checkout --ours <file>`).
+2. **Upstream workflows & templates** (`.github/workflows/build.yaml`, `.github/release_template.md`, etc.):
+   - Always take upstream (`git checkout --theirs <file>`). `custom-release.yaml` reads toolchain pins directly from `build.yaml`.
+3. **Submodules** (`concord`, `plugins/prism_ui`):
+   - Always take upstream (`git checkout --theirs concord plugins/prism_ui && git submodule update --init --recursive`).
+4. **Patched source files listed in Section 3**:
+   - Inspect the conflicting hunk:
+     - If upstream fixed the same bug or refactored the file so the issue no longer applies → take upstream and remove that item from Section 3 of `CUSTOMIZATION.md`.
+     - If upstream changed surrounding code while the bug/optimization still applies → re-apply our minimal fix on top of upstream's new code.
+5. **After resolving conflicts**:
+   - Verify `.github/workflows/custom-release.yaml` still parses cleanly and that `CUSTOMIZATION.md` accurately reflects remaining patches.
+   - Push to `origin`:
+     ```bash
+     git push origin main
+     ```
+
+### AI-Assisted Smart Merge Prompt
+
+When asking an AI coding agent to merge upstream, point it to this file:
+
+> Read `CUSTOMIZATION.md`, fetch `upstream/main`, merge it into `main`, preserve all fork-owned files (`.github/workflows/custom-release.yaml`, `CUSTOMIZATION.md`), drop any Section 3 patch that upstream has already resolved, re-apply still-needed Section 3 patches cleanly on top of upstream changes, and update `CUSTOMIZATION.md` accordingly.

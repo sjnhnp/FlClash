@@ -1,0 +1,513 @@
+name: custom-release
+run-name: >-
+  ${{ format('custom build {0} ({1})', inputs.version != '' && inputs.version || 'auto', inputs.release_type) }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version (e.g. 0.9.7 or v0.9.7-pre.1); leave empty to auto-increment'
+        required: false
+        default: ''
+        type: string
+      release_type:
+        description: 'Release mode'
+        required: true
+        default: 'prerelease'
+        type: choice
+        options:
+          - prerelease
+          - stable
+          - draft
+          - artifact-only
+      android:
+        description: 'Android (arm64, armv7, amd64 APK)'
+        required: false
+        default: false
+        type: boolean
+      windows_amd64:
+        description: 'Windows x64 (exe, zip)'
+        required: false
+        default: true
+        type: boolean
+      windows_arm64:
+        description: 'Windows ARM64 (exe, zip)'
+        required: false
+        default: false
+        type: boolean
+      macos_arm64:
+        description: 'macOS Apple Silicon (dmg)'
+        required: false
+        default: false
+        type: boolean
+      macos_amd64:
+        description: 'macOS Intel (dmg)'
+        required: false
+        default: false
+        type: boolean
+      linux_amd64:
+        description: 'Linux x64 (deb, appimage, rpm)'
+        required: false
+        default: false
+        type: boolean
+      linux_arm64:
+        description: 'Linux ARM64 (deb, appimage, rpm)'
+        required: false
+        default: false
+        type: boolean
+      all_platforms:
+        description: 'Build all 7 client targets (overrides individual selections)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Plan build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      pubspec_version: ${{ steps.resolve.outputs.pubspec_version }}
+      app_env: ${{ steps.resolve.outputs.app_env }}
+      release_type: ${{ steps.resolve.outputs.release_type }}
+      matrix: ${{ steps.resolve.outputs.matrix }}
+      is_full_matrix: ${{ steps.resolve.outputs.is_full_matrix }}
+      flutter_version: ${{ steps.toolchains.outputs.flutter_version }}
+      go_version: ${{ steps.toolchains.outputs.go_version }}
+      ndk_version: ${{ steps.toolchains.outputs.ndk_version }}
+      llvm_mingw_version: ${{ steps.toolchains.outputs.llvm_mingw_version }}
+      llvm_mingw_sha256: ${{ steps.toolchains.outputs.llvm_mingw_sha256 }}
+      ca_bundle: ${{ steps.toolchains.outputs.ca_bundle }}
+      ca_bundle_sha256: ${{ steps.toolchains.outputs.ca_bundle_sha256 }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Read toolchain pins from upstream build workflow
+        id: toolchains
+        run: |
+          {
+            echo "flutter_version=$(yq -r '.env.FLUTTER_VERSION' .github/workflows/build.yaml)"
+            echo "go_version=$(yq -r '.env.GO_VERSION' .github/workflows/build.yaml)"
+            echo "ndk_version=$(yq -r '.env.NDK_VERSION' .github/workflows/build.yaml)"
+            echo "llvm_mingw_version=$(yq -r '.env.LLVM_MINGW_VERSION' .github/workflows/build.yaml)"
+            echo "llvm_mingw_sha256=$(yq -r '.env.LLVM_MINGW_SHA256' .github/workflows/build.yaml)"
+            echo "ca_bundle=$(yq -r '.env.CA_BUNDLE' .github/workflows/build.yaml)"
+            echo "ca_bundle_sha256=$(yq -r '.env.CA_BUNDLE_SHA256' .github/workflows/build.yaml)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Resolve version and target matrix
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
+          RELEASE_TYPE: ${{ inputs.release_type }}
+          ALL_PLATFORMS: ${{ inputs.all_platforms }}
+          SEL_ANDROID: ${{ inputs.android }}
+          SEL_WINDOWS_AMD64: ${{ inputs.windows_amd64 }}
+          SEL_WINDOWS_ARM64: ${{ inputs.windows_arm64 }}
+          SEL_MACOS_ARM64: ${{ inputs.macos_arm64 }}
+          SEL_MACOS_AMD64: ${{ inputs.macos_amd64 }}
+          SEL_LINUX_AMD64: ${{ inputs.linux_amd64 }}
+          SEL_LINUX_ARM64: ${{ inputs.linux_arm64 }}
+        run: |
+          python3 - <<'PY'
+          import datetime
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+
+          def env_bool(name: str) -> bool:
+              return os.environ.get(name, '').lower() == 'true'
+
+          all_targets = [
+              ('SEL_ANDROID', {'platform': 'android', 'os': 'ubuntu-latest'}),
+              ('SEL_WINDOWS_AMD64', {'platform': 'windows', 'os': 'windows-2022', 'arch': 'amd64', 'flutter_channel': 'master'}),
+              ('SEL_WINDOWS_ARM64', {'platform': 'windows', 'os': 'windows-11-arm', 'arch': 'arm64', 'flutter_channel': 'master'}),
+              ('SEL_MACOS_ARM64', {'platform': 'macos', 'os': 'macos-latest', 'arch': 'arm64'}),
+              ('SEL_MACOS_AMD64', {'platform': 'macos', 'os': 'macos-latest', 'arch': 'amd64'}),
+              ('SEL_LINUX_AMD64', {'platform': 'linux', 'os': 'ubuntu-22.04', 'arch': 'amd64'}),
+              ('SEL_LINUX_ARM64', {'platform': 'linux', 'os': 'ubuntu-24.04-arm', 'arch': 'arm64', 'flutter_channel': 'master'}),
+          ]
+
+          select_all = env_bool('ALL_PLATFORMS')
+          selected = [item for flag, item in all_targets if select_all or env_bool(flag)]
+          if not selected:
+              print('::error::Select at least one platform or enable all_platforms.')
+              sys.exit(1)
+
+          with open('pubspec.yaml', 'r', encoding='utf-8') as f:
+              pubspec = f.read()
+          m_pub = re.search(r'^version:\s*(\d+)\.(\d+)\.(\d+)(?:\+(\d+))?', pubspec, re.M)
+          if not m_pub:
+              print('::error::Unable to parse version from pubspec.yaml')
+              sys.exit(1)
+          pub_base = (int(m_pub.group(1)), int(m_pub.group(2)), int(m_pub.group(3)))
+          committed_build = int(m_pub.group(4) or '0')
+
+          tag_re = re.compile(r'^v(\d+)\.(\d+)\.(\d+)(?:-pre\.(\d+)(?:\+(\d+))?)?$')
+          release_type = os.environ['RELEASE_TYPE'].strip()
+          raw_version = os.environ.get('INPUT_VERSION', '').strip()
+
+          if raw_version:
+              tag = raw_version if raw_version.startswith('v') else f'v{raw_version}'
+              m_tag = tag_re.match(tag)
+              if not m_tag:
+                  print(f'::error::Invalid version "{raw_version}". Expected X.Y.Z, vX.Y.Z, or vX.Y.Z-pre.N[+M].')
+                  sys.exit(1)
+              base_str = f'{m_tag.group(1)}.{m_tag.group(2)}.{m_tag.group(3)}'
+          else:
+              tags = set()
+              git_out = subprocess.check_output(['git', 'tag', '--list', 'v*'], text=True)
+              tags.update(line.strip() for line in git_out.splitlines() if line.strip())
+              repo = os.environ.get('GITHUB_REPOSITORY', '')
+              if repo:
+                  proc = subprocess.run(
+                      ['gh', 'api', '--paginate', f'repos/{repo}/releases?per_page=100', '--jq', '.[].tag_name'],
+                      text=True,
+                      capture_output=True,
+                  )
+                  if proc.returncode == 0:
+                      tags.update(line.strip() for line in proc.stdout.splitlines() if line.strip())
+
+              max_stable = pub_base
+              max_pre = None
+              for t in tags:
+                  mt = tag_re.match(t)
+                  if not mt:
+                      continue
+                  triple = (int(mt.group(1)), int(mt.group(2)), int(mt.group(3)))
+                  if mt.group(4) is None:
+                      if triple > max_stable:
+                          max_stable = triple
+                  else:
+                      cand = (triple[0], triple[1], triple[2], int(mt.group(4)))
+                      if max_pre is None or cand > max_pre:
+                          max_pre = cand
+
+              if release_type == 'prerelease':
+                  if max_pre is not None and max_pre[:3] > max_stable:
+                      base = max_pre[:3]
+                      tag = f'v{base[0]}.{base[1]}.{base[2]}-pre.{max_pre[3] + 1}'
+                  else:
+                      base = (max_stable[0], max_stable[1], max_stable[2] + 1)
+                      tag = f'v{base[0]}.{base[1]}.{base[2]}-pre.1'
+              else:
+                  if max_pre is not None and max_pre[:3] > max_stable:
+                      base = max_pre[:3]
+                  else:
+                      base = (max_stable[0], max_stable[1], max_stable[2] + 1)
+                  tag = f'v{base[0]}.{base[1]}.{base[2]}'
+              base_str = f'{base[0]}.{base[1]}.{base[2]}'
+
+          now_build = int(datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%d%H'))
+          build_num = max(now_build, committed_build + 1)
+          pubspec_version = f'{base_str}+{build_num}'
+          app_env = 'stable' if (release_type == 'stable' and '-' not in tag) else 'pre'
+          is_full = len(selected) == len(all_targets)
+
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
+              out.write(f'tag={tag}\n')
+              out.write(f'pubspec_version={pubspec_version}\n')
+              out.write(f'app_env={app_env}\n')
+              out.write(f'release_type={release_type}\n')
+              out.write(f'matrix={json.dumps(selected)}\n')
+              out.write(f'is_full_matrix={"true" if is_full else "false"}\n')
+
+          print(f'Resolved tag={tag}, pubspec={pubspec_version}, env={app_env}, targets={len(selected)}')
+          PY
+
+  build:
+    name: Build ${{ matrix.platform }}${{ matrix.arch && format('-{0}', matrix.arch) || '' }}
+    needs: plan
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.plan.outputs.matrix) }}
+    steps:
+      - name: Enable git long paths (Windows)
+        if: startsWith(matrix.os, 'windows')
+        run: git config --global core.longpaths true
+
+      - name: Setup rust (Windows ARM64)
+        if: startsWith(matrix.os, 'windows-11-arm')
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://win.rustup.rs/aarch64" -OutFile rustup-init.exe
+          .\rustup-init.exe -y --default-toolchain stable
+          Add-Content $env:GITHUB_PATH "$env:USERPROFILE\.cargo\bin"
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Apply version and fork repository
+        shell: bash
+        env:
+          VERSION: ${{ needs.plan.outputs.pubspec_version }}
+        run: |
+          sed "s/^version: .*/version: $VERSION/" pubspec.yaml > pubspec.yaml.tmp
+          mv pubspec.yaml.tmp pubspec.yaml
+          sed "s|const repository = 'concord-net/FlClash';|const repository = '$GITHUB_REPOSITORY';|" lib/common/constant.dart > lib/common/constant.dart.tmp
+          mv lib/common/constant.dart.tmp lib/common/constant.dart
+
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: custom-${{ matrix.platform }}-${{ matrix.arch || 'all' }}
+          workspaces: |
+            concord
+            services/helper
+            plugins/rust_api/rust
+          cache-directories: .dart_tool/hooks_runner
+
+      - name: Setup Android Signing
+        if: matrix.platform == 'android'
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE }}
+          SIGNING_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$SIGNING_KEY_ALIAS" ] && [ -n "$SIGNING_STORE_PASSWORD" ] && [ -n "$SIGNING_KEY_PASSWORD" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/app/keystore.jks
+            chmod 600 android/app/keystore.jks
+            {
+              printf 'keyAlias=%s\n' "$SIGNING_KEY_ALIAS"
+              printf 'storePassword=%s\n' "$SIGNING_STORE_PASSWORD"
+              printf 'keyPassword=%s\n' "$SIGNING_KEY_PASSWORD"
+            } >> android/local.properties
+          else
+            echo "::notice::Android signing secrets not configured; falling back to debug signing"
+          fi
+
+      - name: Setup Gradle
+        if: matrix.platform == 'android'
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Install NASM
+        if: runner.os == 'Windows' && runner.arch == 'X64'
+        shell: bash
+        run: |
+          choco install nasm --no-progress -y > /dev/null
+          echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
+          echo 'LIBCLANG_PATH=C:\Program Files\LLVM\bin' >> "$GITHUB_ENV"
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ matrix.flutter_channel || 'stable' }}
+          flutter-version: ${{ needs.plan.outputs.flutter_version }}
+          cache: true
+
+      - name: Setup Xcode
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: |
+          if [ -d /Applications/Xcode_26.3.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.3.app
+          elif [ -d /Applications/Xcode_26.2.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.2.app
+          else
+            latest=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1 || true)
+            if [ -n "$latest" ]; then
+              sudo xcode-select -s "$latest"
+            fi
+          fi
+          xcodebuild -version
+
+      - name: Setup NDK
+        if: matrix.platform == 'android'
+        uses: nttld/setup-ndk@v1
+        id: build-ndk
+        with:
+          ndk-version: ${{ needs.plan.outputs.ndk_version }}
+          add-to-path: true
+          link-to-sdk: true
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ needs.plan.outputs.go_version }}
+          cache: true
+          cache-dependency-path: concord/crates/tsnet/go/go.sum
+
+      - name: Setup llvm-mingw
+        if: startsWith(matrix.os, 'windows-11-arm')
+        shell: pwsh
+        env:
+          LLVM_MINGW_VERSION: ${{ needs.plan.outputs.llvm_mingw_version }}
+          LLVM_MINGW_SHA256: ${{ needs.plan.outputs.llvm_mingw_sha256 }}
+        run: |
+          $name = "llvm-mingw-$env:LLVM_MINGW_VERSION-ucrt-aarch64"
+          $zip = "$env:RUNNER_TEMP\$name.zip"
+          Invoke-WebRequest -Uri "https://github.com/mstorsjo/llvm-mingw/releases/download/$env:LLVM_MINGW_VERSION/$name.zip" -OutFile $zip
+          if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne $env:LLVM_MINGW_SHA256) { throw "$name.zip does not match LLVM_MINGW_SHA256" }
+          tar -xf $zip -C $env:RUNNER_TEMP
+          Add-Content $env:GITHUB_PATH "$env:RUNNER_TEMP\$name\bin"
+          Add-Content $env:GITHUB_PATH 'C:\Program Files\LLVM\bin'
+
+      - name: Get Flutter Dependencies
+        run: |
+          flutter --version
+          flutter pub get
+
+      - name: Disable Impeller on Intel macOS
+        if: matrix.platform == 'macos' && matrix.arch == 'amd64'
+        run: plutil -replace FLTEnableImpeller -bool NO macos/Runner/Info.plist
+
+      - name: Fetch CA certificates
+        shell: bash
+        env:
+          CA_BUNDLE: ${{ needs.plan.outputs.ca_bundle }}
+          CA_BUNDLE_SHA256: ${{ needs.plan.outputs.ca_bundle_sha256 }}
+        run: |
+          bundle=concord/assets/ca-certificates.crt
+          curl -fsSL --retry 3 -o "$bundle" "https://curl.se/ca/$CA_BUNDLE"
+          echo "$CA_BUNDLE_SHA256  $bundle" | sha256sum -c -
+
+      - name: Package
+        shell: bash
+        env:
+          ANDROID_NDK_HOME: ${{ steps.build-ndk.outputs.ndk-path }}
+        run: |
+          args=("${{ matrix.platform }}" --tag "${{ needs.plan.outputs.tag }}" --env "${{ needs.plan.outputs.app_env }}" -v)
+          if [[ "${{ matrix.platform }}" == "macos" && -n "${{ matrix.arch }}" ]]; then
+            args+=(--arch "${{ matrix.arch }}")
+          fi
+          dart tool/package.dart "${args[@]}"
+
+      - name: Upload platform artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: artifact-${{ matrix.platform }}${{ matrix.arch && format('-{0}', matrix.arch) || '' }}
+          path: ./dist
+          overwrite: true
+
+  release:
+    name: Merge and publish
+    needs: [plan, build]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: true
+
+      - name: Apply version
+        env:
+          VERSION: ${{ needs.plan.outputs.pubspec_version }}
+        run: |
+          sed -i "s/^version: .*/version: $VERSION/" pubspec.yaml
+
+      - name: Download platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: ./artifacts/
+          pattern: artifact-*
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ needs.plan.outputs.flutter_version }}
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Merge manifests
+        run: dart tool/package.dart merge artifacts/* --out dist
+
+      - name: Check full release contract
+        if: needs.plan.outputs.is_full_matrix == 'true'
+        run: dart tool/package.dart check dist
+
+      - name: Upload merged dist bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: flclash-${{ needs.plan.outputs.tag }}-dist
+          path: ./dist
+          overwrite: true
+
+      - name: Generate release notes
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+          PUBSPEC_VERSION: ${{ needs.plan.outputs.pubspec_version }}
+          RELEASE_TYPE: ${{ needs.plan.outputs.release_type }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+
+          tag = os.environ['TAG']
+          repo = os.environ['GITHUB_REPOSITORY']
+          pubspec_version = os.environ['PUBSPEC_VERSION']
+          release_type = os.environ['RELEASE_TYPE']
+
+          with open('dist/manifest.json', 'r', encoding='utf-8') as f:
+              manifest = json.load(f)
+
+          lines = [
+              f'## FlClash {tag}',
+              '',
+              f'- Build version: `{pubspec_version}`',
+              f'- Release mode: `{release_type}`',
+              '',
+              '### Packages',
+              '',
+              '| Platform | Arch | File | SHA-256 |',
+              '| --- | --- | --- | --- |',
+          ]
+          for item in manifest.get('artifacts', []):
+              name = item['name']
+              os_name = item.get('os', '')
+              arch = item.get('arch', '')
+              sha = item.get('sha256', '')
+              url = f'https://github.com/{repo}/releases/download/{tag}/{name}'
+              lines.append(f'| {os_name} | {arch} | [{name}]({url}) | `{sha[:16]}...` |')
+
+          prev_tag = subprocess.run(
+              ['git', 'describe', '--tags', '--abbrev=0', '--match', 'v*'],
+              text=True,
+              capture_output=True,
+          )
+          log_range = f'{prev_tag.stdout.strip()}..HEAD' if prev_tag.returncode == 0 and prev_tag.stdout.strip() else '-n 15'
+          cmd = ['git', 'log', '--no-merges', '--pretty=format:- %s (%h)']
+          cmd.extend(log_range.split() if log_range.startswith('-n') else [log_range])
+          commits = subprocess.run(cmd, text=True, capture_output=True)
+          if commits.returncode == 0 and commits.stdout.strip():
+              lines.extend(['', '### Changes', '', commits.stdout.strip()])
+
+          with open('release.md', 'w', encoding='utf-8') as f:
+              f.write('\n'.join(lines) + '\n')
+          PY
+
+      - name: Publish GitHub Release
+        if: needs.plan.outputs.release_type != 'artifact-only'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.plan.outputs.tag }}
+          name: ${{ needs.plan.outputs.tag }}
+          files: ./dist/*
+          body_path: ./release.md
+          draft: ${{ needs.plan.outputs.release_type == 'draft' }}
+          prerelease: ${{ needs.plan.outputs.release_type == 'prerelease' }}
+          make_latest: ${{ needs.plan.outputs.release_type == 'stable' }}
