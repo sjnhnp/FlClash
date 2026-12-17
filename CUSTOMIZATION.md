@@ -27,7 +27,7 @@ Trigger manually from GitHub → **Actions** → **custom-release** → **Run wo
 | Input | Default | Description |
 | --- | --- | --- |
 | `version` | `""` (empty) | Explicit version (`0.9.7`, `v0.9.7`, `v0.9.7-pre.1`, `v0.9.7-pre.1+1`). Leave empty to auto-increment. |
-| `release_type` | `prerelease` | `prerelease`, `stable`, `draft`, or `artifact-only` (downloads only, no GitHub Release). |
+| `release_type` | `stable` | `stable` (direct GitHub Release as Latest), `prerelease`, or `draft`. |
 | `android` | `false` | Build Android APKs (`arm64`, `armv7`, `amd64`). |
 | `windows_amd64` | `true` | Build Windows x64 (`exe` + `zip`). |
 | `windows_arm64` | `false` | Build Windows ARM64 (`exe` + `zip`). |
@@ -44,7 +44,7 @@ The `plan` job scans `pubspec.yaml`, all local/fetched `v*` git tags, and existi
 - **`prerelease` mode**:
   - If an unpublished prerelease series `vX.Y.Z-pre.N` already exceeds the highest stable version, increments to `vX.Y.Z-pre.(N+1)`.
   - Otherwise bumps the patch digit of the highest stable version to `vX.Y.(Z+1)-pre.1`.
-- **`stable` / `draft` / `artifact-only` mode**:
+- **`stable` / `draft` mode**:
   - If a prerelease series `vX.Y.Z-pre.N` exceeds the highest stable version, promotes it to `vX.Y.Z`.
   - Otherwise bumps the patch digit to `vX.Y.(Z+1)`.
 - **Build number (`+N`)**: Monotonically computed as `max(UTC YYYYMMDDHH, committed_build + 1)` so Android `versionCode` never regresses.
@@ -52,7 +52,10 @@ The `plan` job scans `pubspec.yaml`, all local/fetched `v*` git tags, and existi
 ### Zero-Drift Upstream Sync
 
 - Toolchain pins (`FLUTTER_VERSION`, `GO_VERSION`, `NDK_VERSION`, `LLVM_MINGW_VERSION`, `LLVM_MINGW_SHA256`, `CA_BUNDLE`, `CA_BUNDLE_SHA256`) are read dynamically from `.github/workflows/build.yaml` at runtime via `yq`. Merging upstream toolchain bumps automatically updates `custom-release.yaml` without editing it.
-- **Android signing**: If repository secrets (`KEYSTORE`, `KEY_ALIAS`, `STORE_PASSWORD`, `KEY_PASSWORD`) are configured, APKs are release-signed; otherwise the workflow emits a notice and falls back cleanly to Gradle debug signing without crashing on a 0-byte keystore.
+- **Android auto-signing**:
+  - If repository secrets (`KEYSTORE`, `KEY_ALIAS`, `STORE_PASSWORD`, `KEY_PASSWORD`) exist, APKs are signed with that keystore.
+  - Otherwise the workflow automatically generates a 2048-bit RSA PKCS12 release keystore (`com.follow.clash`, no `.dev` debug fallback) with a masked random password. If a `GH_PAT` secret (with repository Secrets write permission) is configured, the generated keystore and credentials are automatically persisted into GitHub Secrets so future releases keep the same signing certificate for in-place Android upgrades.
+- **Artifact cleanup**: Intermediate `artifact-*` workflow uploads use `retention-days: 1` and are immediately deleted via GitHub Actions API after the GitHub Release is published, keeping Actions storage clean.
 - **In-app updater**: At build time only, `lib/common/constant.dart` is patched to `$GITHUB_REPOSITORY` so built fork binaries check this fork's Releases instead of upstream.
 - **Subset merging**: Uses `dart tool/package.dart merge` for any subset of 1–7 targets and runs `dart tool/package.dart check` only when all 7 targets are built.
 

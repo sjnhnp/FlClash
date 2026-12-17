@@ -11,15 +11,14 @@ on:
         default: ''
         type: string
       release_type:
-        description: 'Release mode'
+        description: 'GitHub Release mode'
         required: true
-        default: 'prerelease'
+        default: 'stable'
         type: choice
         options:
-          - prerelease
           - stable
+          - prerelease
           - draft
-          - artifact-only
       android:
         description: 'Android (arm64, armv7, amd64 APK)'
         required: false
@@ -280,6 +279,7 @@ jobs:
           SIGNING_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           SIGNING_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          GH_PAT: ${{ secrets.GH_PAT }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$SIGNING_KEY_ALIAS" ] && [ -n "$SIGNING_STORE_PASSWORD" ] && [ -n "$SIGNING_KEY_PASSWORD" ]; then
             printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/app/keystore.jks
@@ -290,7 +290,34 @@ jobs:
               printf 'keyPassword=%s\n' "$SIGNING_KEY_PASSWORD"
             } >> android/local.properties
           else
-            echo "::notice::Android signing secrets not configured; falling back to debug signing"
+            AUTO_ALIAS="flclash"
+            AUTO_PASS="$(openssl rand -hex 24)"
+            echo "::add-mask::$AUTO_PASS"
+            keytool -genkeypair -noprompt \
+              -keystore android/app/keystore.jks \
+              -storetype PKCS12 \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -alias "$AUTO_ALIAS" \
+              -storepass "$AUTO_PASS" \
+              -keypass "$AUTO_PASS" \
+              -dname "CN=FlClash, OU=Release, O=$GITHUB_REPOSITORY_OWNER, C=US"
+            chmod 600 android/app/keystore.jks
+            {
+              printf 'keyAlias=%s\n' "$AUTO_ALIAS"
+              printf 'storePassword=%s\n' "$AUTO_PASS"
+              printf 'keyPassword=%s\n' "$AUTO_PASS"
+            } >> android/local.properties
+            if [ -n "$GH_PAT" ]; then
+              KEYSTORE_B64="$(base64 -w 0 android/app/keystore.jks)"
+              echo "::add-mask::$KEYSTORE_B64"
+              GH_TOKEN="$GH_PAT" gh secret set KEYSTORE --repo "$GITHUB_REPOSITORY" --body "$KEYSTORE_B64"
+              GH_TOKEN="$GH_PAT" gh secret set KEY_ALIAS --repo "$GITHUB_REPOSITORY" --body "$AUTO_ALIAS"
+              GH_TOKEN="$GH_PAT" gh secret set STORE_PASSWORD --repo "$GITHUB_REPOSITORY" --body "$AUTO_PASS"
+              GH_TOKEN="$GH_PAT" gh secret set KEY_PASSWORD --repo "$GITHUB_REPOSITORY" --body "$AUTO_PASS"
+              echo "::notice::Generated Android release keystore and persisted it to repository secrets"
+            else
+              echo "::notice::Auto-generated ephemeral Android release keystore; configure GH_PAT or KEYSTORE secrets to persist key across upgrades"
+            fi
           fi
 
       - name: Setup Gradle
@@ -394,6 +421,7 @@ jobs:
         with:
           name: artifact-${{ matrix.platform }}${{ matrix.arch && format('-{0}', matrix.arch) || '' }}
           path: ./dist
+          retention-days: 1
           overwrite: true
 
   release:
@@ -401,6 +429,7 @@ jobs:
     needs: [plan, build]
     permissions:
       contents: write
+      actions: write
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -438,13 +467,6 @@ jobs:
       - name: Check full release contract
         if: needs.plan.outputs.is_full_matrix == 'true'
         run: dart tool/package.dart check dist
-
-      - name: Upload merged dist bundle
-        uses: actions/upload-artifact@v4
-        with:
-          name: flclash-${{ needs.plan.outputs.tag }}-dist
-          path: ./dist
-          overwrite: true
 
       - name: Generate release notes
         env:
@@ -501,7 +523,6 @@ jobs:
           PY
 
       - name: Publish GitHub Release
-        if: needs.plan.outputs.release_type != 'artifact-only'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.plan.outputs.tag }}
@@ -511,3 +532,12 @@ jobs:
           draft: ${{ needs.plan.outputs.release_type == 'draft' }}
           prerelease: ${{ needs.plan.outputs.release_type == 'prerelease' }}
           make_latest: ${{ needs.plan.outputs.release_type == 'stable' }}
+
+      - name: Delete workflow build artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --jq '.artifacts[].id' || true)
+          for id in $ids; do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" || true
+          done
