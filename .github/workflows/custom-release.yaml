@@ -258,7 +258,9 @@ jobs:
         run: |
           sed "s/^version: .*/version: $VERSION/" pubspec.yaml > pubspec.yaml.tmp
           mv pubspec.yaml.tmp pubspec.yaml
-          sed "s|const repository = 'concord-net/FlClash';|const repository = '$GITHUB_REPOSITORY';|" lib/common/constant.dart > lib/common/constant.dart.tmp
+          sed -e "s|const repository = 'concord-net/FlClash';|const repository = '$GITHUB_REPOSITORY';|" \
+              -e "s|defaultValue: 'sjnhnp/FlClash'|defaultValue: '$GITHUB_REPOSITORY'|" \
+              lib/common/constant.dart > lib/common/constant.dart.tmp
           mv lib/common/constant.dart.tmp lib/common/constant.dart
 
       - name: Setup Rust cache

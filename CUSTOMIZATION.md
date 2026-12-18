@@ -11,7 +11,7 @@ Customizations are divided into two tiers:
    - `.github/workflows/custom-release.yaml` — Manual GitHub Actions build & release workflow with per-client platform selection and automatic version incrementing.
    - `CUSTOMIZATION.md` — This customization registry and upstream merge playbook.
    - Upstream CI workflows (`.github/workflows/build.yaml`, `pages.yaml`, `issue-gate.yaml`) and templates (`.github/release_template.md`, `homebrew_cask_template.rb`) are intentionally left untouched so upstream merges never conflict on them and all upstream CI contract tests stay green.
-   - Fork-specific runtime branding (`lib/common/constant.dart`'s `repository`) is patched dynamically at CI build time inside `.github/workflows/custom-release.yaml` rather than committed, eliminating recurring merge conflicts.
+   - Fork-specific update channel (`lib/common/constant.dart`'s `repository`) defaults to `'sjnhnp/FlClash'` via `String.fromEnvironment('REPOSITORY', defaultValue: 'sjnhnp/FlClash')`, and `.github/workflows/custom-release.yaml` also syncs it to `$GITHUB_REPOSITORY` at build time.
 
 2. **Cross-Platform Performance, Stability & Bugfix Patches**
    Surgical improvements applied to shared Dart, Flutter UI, Android Kotlin, Windows/Linux C++, and Rust native code. When merging upstream, any hunk that upstream has already fixed or redesigned should prefer upstream's version; any hunk still missing upstream should be retained.
@@ -56,7 +56,7 @@ The `plan` job scans `pubspec.yaml`, all local/fetched `v*` git tags, and existi
   - If repository secrets (`KEYSTORE`, `KEY_ALIAS`, `STORE_PASSWORD`, `KEY_PASSWORD`) exist, APKs are signed with that keystore.
   - Otherwise the workflow automatically generates a 2048-bit RSA PKCS12 release keystore (`com.follow.clash`, no `.dev` debug fallback) with a masked random password. If a `GH_PAT` secret (with repository Secrets write permission) is configured, the generated keystore and credentials are automatically persisted into GitHub Secrets so future releases keep the same signing certificate for in-place Android upgrades.
 - **Artifact cleanup**: Intermediate `artifact-*` workflow uploads use `retention-days: 1` and are immediately deleted via GitHub Actions API after the GitHub Release is published, keeping Actions storage clean.
-- **In-app updater**: At build time only, `lib/common/constant.dart` is patched to `$GITHUB_REPOSITORY` so built fork binaries check this fork's Releases instead of upstream.
+- **In-app updater**: `lib/common/constant.dart` defaults `repository` to `sjnhnp/FlClash` (for both `stable` and `pre` channels, asset downloads, SHA-256 verification, and About page link), and `.github/workflows/custom-release.yaml` also aligns it to `$GITHUB_REPOSITORY` during CI builds.
 - **Subset merging**: Uses `dart tool/package.dart merge` for any subset of 1–7 targets and runs `dart tool/package.dart check` only when all 7 targets are built.
 
 ---
@@ -98,6 +98,7 @@ The `plan` job scans `pubspec.yaml`, all local/fetched `v*` git tags, and existi
 - `services/helper/src/service/linux.rs`: Canonicalized helper executable and verified root ownership & non-writability across all ancestor directories up to `/`.
 
 ### Dart Core, Providers, Database & Packaging (`lib/`, `tool/`)
+- `lib/common/constant.dart`: Pointed `repository` to `String.fromEnvironment('REPOSITORY', defaultValue: 'sjnhnp/FlClash')` so both Stable and Prerelease in-app update channels check and download from this fork's GitHub Releases (keep this fork override on upstream merges).
 - `lib/common/compute.dart`: Added cycle detection (`visited` set) in `getRealSelectedProxyState()` to prevent `StackOverflowError` on cyclic proxy group selections.
 - `lib/common/task.dart`: Guarded non-Map / null `sniffer.sniff` values (e.g., `TLS:` with no ports), `profile`, and `hosts` during profile generation.
 - `lib/core/lib.dart`: Cleared `_connected = false` in `CoreLib._watchSession()` on unexpected `ChannelDisconnected`.
@@ -148,8 +149,8 @@ git merge upstream/main
 
 If `git merge upstream/main` reports any conflicts:
 
-1. **Fork-owned files** (`.github/workflows/custom-release.yaml`, `CUSTOMIZATION.md`, `.gitattributes`):
-   - Always keep our version (`git checkout --ours <file>`).
+1. **Fork-owned files & fork-identity overrides** (`.github/workflows/custom-release.yaml`, `CUSTOMIZATION.md`, `.gitattributes`, and `repository` in `lib/common/constant.dart`):
+   - Always keep our version for fork-owned files (`git checkout --ours <file>`), and keep `repository` defaulting to `'sjnhnp/FlClash'` in `lib/common/constant.dart`.
 2. **Upstream workflows & templates** (`.github/workflows/build.yaml`, `.github/release_template.md`, etc.):
    - Always take upstream (`git checkout --theirs <file>`). `custom-release.yaml` reads toolchain pins directly from `build.yaml`.
 3. **Submodules** (`concord`, `plugins/prism_ui`):
