@@ -34,7 +34,7 @@ class _StartPress extends ConsumerStatefulWidget {
 
   final bool running;
   final bool suspended;
-  final Widget Function(double overlay, bool focused) builder;
+  final Widget Function(double overlay, BorderSide? ring) builder;
 
   @override
   ConsumerState<_StartPress> createState() => _StartPressState();
@@ -53,6 +53,10 @@ class _StartPressState extends ConsumerState<_StartPress> {
   @override
   Widget build(BuildContext context) {
     final appLocalizations = context.appLocalizations;
+    final colorScheme = context.colorScheme;
+    final ring = _focused
+        ? focusRingSide(colorScheme, fill: colorScheme.primary, standsOff: true)
+        : null;
     final requested =
         ref.watch(androidServiceViewProvider.select((s) => s.last?.wanted)) ??
         widget.running;
@@ -75,7 +79,7 @@ class _StartPressState extends ConsumerState<_StartPress> {
             child: TweenAnimationBuilder<double>(
               tween: Tween(end: _overlay),
               duration: context.motionDuration(_stateDuration),
-              builder: (_, overlay, _) => widget.builder(overlay, _focused),
+              builder: (_, overlay, _) => widget.builder(overlay, ring),
             ),
           ),
         ),
@@ -162,7 +166,7 @@ class _OutboundStartToggleState extends State<OutboundStartToggle>
     return _StartPress(
       running: widget.running,
       suspended: widget.suspended,
-      builder: (overlay, focused) => RepaintBoundary(
+      builder: (overlay, ring) => RepaintBoundary(
         child: AnimatedBuilder(
           animation: _progress,
           builder: (_, child) => CustomPaint(
@@ -170,7 +174,7 @@ class _OutboundStartToggleState extends State<OutboundStartToggle>
               progress: _progress.value,
               color: Color.alphaBlend(ink.withValues(alpha: overlay), fill),
               shadow: colorScheme.primary.withValues(alpha: 0.3),
-              ring: focused ? focusRingSide(colorScheme, standsOff: true) : null,
+              ring: ring,
             ),
             child: child,
           ),
@@ -320,7 +324,7 @@ class _BloomStartToggleState extends State<BloomStartToggle>
     return _StartPress(
       running: widget.running,
       suspended: widget.suspended,
-      builder: (overlay, focused) => RepaintBoundary(
+      builder: (overlay, ring) => RepaintBoundary(
         child: AnimatedBuilder(
           animation: _controller,
           builder: (_, _) {
@@ -332,9 +336,7 @@ class _BloomStartToggleState extends State<BloomStartToggle>
                 disc: disc,
                 color: Color.alphaBlend(ink.withValues(alpha: overlay), primary),
                 discColor: card,
-                ring: focused
-                    ? focusRingSide(colorScheme, standsOff: true)
-                    : null,
+                ring: ring,
               ),
               child: SizedBox.square(
                 dimension: size,

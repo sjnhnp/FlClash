@@ -468,7 +468,7 @@ void _applyRulesAndGroups(
 ) {
   Set<String> exitOutbounds() => {
     ...data.outboundNames ?? outboundNamesOf(rawConfig),
-    if (data.tailscale.enable) tailscaleOutbound,
+    ...data.tailscale.outbounds,
   };
   List<String> rules = [];
   if (data.rules.isEmpty) {
@@ -483,9 +483,9 @@ void _applyRulesAndGroups(
       );
       final finalAddedRules = [
         for (final rule in data.addedRules)
-          if (data.tailscale.enable ||
-              rule.customExit ||
-              rule.ruleTarget != tailscaleOutbound)
+          if (rule.customExit ||
+              rule.ruleTarget != tailscaleOutbound ||
+              data.tailscale.outbounds.contains(rule.ruleTarget))
             (rule.customExit && rule.ruleTarget != null
                     ? rule.copyWith(ruleTarget: exitTarget(rule.ruleTarget!))
                     : rule)
