@@ -78,6 +78,13 @@ The `plan` job scans `pubspec.yaml`, all local/fetched `v*` git tags, and existi
 - `android/app/src/main/kotlin/com/follow/clash/SystemCaStore.kt`:
   - Used direct hashed alias lookup for both `user:` and `system:` stores instead of scanning all ~150 system CAs via `getCertificateAlias()`.
 
+### Concord Submodule Fork (`sjnhnp/concord`)
+- `.gitmodules`: Switched `concord` submodule URL to `https://github.com/sjnhnp/concord.git` (`367b7e56`).
+- `bins/android/src/core.rs`: Capped Android embedded Tokio runtime workers to `1..=3` (aligned with iOS).
+- `crates/engine/src/resources/rule_providers.rs`: Added `parse_gate` `Semaphore` (`1` on Android/iOS, `2` elsewhere) around blocking rule-set parsing to limit concurrent peak RSS.
+- `crates/rules/src/ruleset/detect.rs` & `crates/engine/src/resources/rule_cache.rs`: Extended compiled `.mrs` caching to `IpCidr` rule sets (bumped cache revision to `3`), and paired domain sets with an SHA-256-tagged uncompressed `.dset` snapshot.
+- `crates/rules/src/domain_set.rs` & `crates/engine/src/resources/rule_cache.rs`: Added safe (zero-`unsafe`) `DomainSet::write_mmap` / `DomainSet::read_mmap` backed by `concord_platform::mmap::MappedFile` so domain sets reload via OS page-cache mmap without heap deserialization or `index()` rebuild.
+
 ### Desktop Native C++ (`windows/`, `linux/`)
 - `windows/runner/utils.cpp`: Fixed unsigned underflow (`0 - 1 = 0xFFFFFFFF`) in `Utf8FromUtf16()` on invalid UTF-16 input that triggered a 4 GiB allocation crash.
 - `windows/runner/flutter_window.cpp`: Guarded `WM_FONTCHANGE` null-dereference when `flutter_controller_` is null and ensured `WM_DESTROY` still reaches `flclash_window_message` during teardown.
@@ -156,7 +163,8 @@ If `git merge upstream/main` reports any conflicts:
 2. **Upstream workflows & templates** (`.github/workflows/build.yaml`, `.github/release_template.md`, etc.):
    - Always take upstream (`git checkout --theirs <file>`). `custom-release.yaml` reads toolchain pins directly from `build.yaml`.
 3. **Submodules** (`concord`, `plugins/prism_ui`):
-   - Always take upstream (`git checkout --theirs concord plugins/prism_ui && git submodule update --init --recursive`).
+   - `plugins/prism_ui`: Always take upstream (`git checkout --theirs plugins/prism_ui`).
+   - `concord`: Merge upstream `concord-net/concord` commits into the `sjnhnp/concord` fork preserving the patches listed in Section 3, push `sjnhnp/concord`, and pin the merged commit in `.gitmodules` / `concord`.
 4. **Patched source files listed in Section 3**:
    - Inspect the conflicting hunk:
      - If upstream fixed the same bug or refactored the file so the issue no longer applies → take upstream and remove that item from Section 3 of `CUSTOMIZATION.md`.
