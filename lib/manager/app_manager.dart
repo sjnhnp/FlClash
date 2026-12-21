@@ -110,6 +110,7 @@ class _AppStateManagerState extends ConsumerState<AppStateManager>
     final imageCache = PaintingBinding.instance.imageCache;
     imageCache.clear();
     imageCache.clearLiveImages();
+    clearIconCaches();
   }
 
   void _updateVisible(AppLifecycleState? state) {
