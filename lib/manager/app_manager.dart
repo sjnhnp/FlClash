@@ -106,7 +106,11 @@ class _AppStateManagerState extends ConsumerState<AppStateManager>
     unawaited(navigationPort?.editProfile(context, profile));
   }
 
-  void _clearImageCache() {
+  void _trimIdleCaches() {
+    PaintingBinding.instance.imageCache.clear();
+  }
+
+  void _purgeMemoryCaches() {
     final imageCache = PaintingBinding.instance.imageCache;
     imageCache.clear();
     imageCache.clearLiveImages();
@@ -127,14 +131,14 @@ class _AppStateManagerState extends ConsumerState<AppStateManager>
     } else {
       _imageCacheTrimTimer ??= Timer(_imageCacheTrimDelay, () {
         _imageCacheTrimTimer = null;
-        _clearImageCache();
+        _trimIdleCaches();
       });
     }
   }
 
   @override
   void didHaveMemoryPressure() {
-    _clearImageCache();
+    _purgeMemoryCaches();
   }
 
   @override
