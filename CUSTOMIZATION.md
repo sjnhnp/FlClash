@@ -83,26 +83,25 @@ The `plan` job scans `pubspec.yaml`, all local/fetched `v*` git tags, and existi
 - `windows/runner/flutter_window.cpp`: Guarded `WM_FONTCHANGE` null-dereference when `flutter_controller_` is null and ensured `WM_DESTROY` still reaches `flclash_window_message` during teardown.
 - `linux/runner/my_application.cc`: Guarded `arguments + 1` against out-of-bounds read when `argc <= 1`.
 
-### Rust Native (`plugins/rust_api/`, `services/helper/`)
-- `plugins/rust_api/rust/src/network/windows.rs` & `mod.rs`: Moved `GetIpInterfaceTable` / `GetIpForwardTable2` / `GetUnicastIpAddressTable` / `GetAdaptersAddresses` out of Windows IP Helper notification callbacks onto the debounced `network-watch` thread (preventing Win32 documented callback deadlocks and burst storms), plus null-pointer guards on MIB tables.
-- `plugins/rust_api/rust/src/tray/windows.rs`: Cached `Arc<Icon>` by path to eliminate disk `LoadImageW` on every menu refresh, and dropped `STATE` mutex before `Shell_NotifyIconW` inside `restore()` to prevent UI-thread freezes when Explorer stalls.
-- `plugins/rust_api/rust/src/app_icon/windows.rs`: Checked integer multiplications and capped allocation size before `GetDIBits` to prevent heap buffer overflow on malformed icon bitmaps.
-- `plugins/rust_api/rust/src/window/windows/mod.rs`: Guarded `dpi_scale()` against division by zero when `GetDpiForWindow` returns `0`.
-- `plugins/rust_api/rust/src/window/macos/back_buffer.rs`: Replaced per-frame KVC `NSString` + `NSValue` boxing with direct `respondsToSelector:` + `size` message send.
-- `plugins/rust_api/rust/src/tray/macos/menu.rs` & `status.rs`: Guarded `draw_symbol()` against zero-size `NSImage` and `backingScaleFactor()` against `0.0`.
-- `plugins/rust_api/rust/src/wifi/linux.rs`: Short-circuited D-Bus SSID backends (`NetworkManager` → `iwd` → `connman`) instead of eagerly awaiting all three.
-- `plugins/rust_api/rust/src/tray/linux.rs`: Cached decoded tray icon by path, validated `argb_icon` buffer geometry to prevent release aborts, and added exponential backoff (2 s → 60 s) on failed SNI spawn retries.
-- `plugins/rust_api/rust/src/window/linux.rs`: Matched `G_SIGNAL_MATCH_ID | G_SIGNAL_MATCH_DATA` on `delete-event` when disconnecting the engine's handler.
-- `plugins/rust_api/rust/src/fonts/windows.rs` & `linux.rs`: Cached `dwrite.dll` / `libfontconfig.so.1` handles in `OnceLock` (eliminating refcount leaks per call) and added null checks for Fontconfig allocations.
-- `plugins/rust_api/rust/src/editor/folds.rs`: Changed backward bracket search from `O(N log N)` `rope.char(idx)` indexing to `O(N)` reversed rope iterator.
+### Rust Native (`plugins/native/`, `services/helper/`)
+- `plugins/native/rust/src/network/windows.rs` & `mod.rs`: Moved `GetIpInterfaceTable` / `GetIpForwardTable2` / `GetUnicastIpAddressTable` / `GetAdaptersAddresses` out of Windows IP Helper notification callbacks onto the debounced `network-watch` thread (preventing Win32 documented callback deadlocks and burst storms), plus null-pointer guards on MIB tables; combined with upstream `Wakes` sleep-tracking so wake-from-sleep events still bump the uplink generation even when the address/route is unchanged.
+- `plugins/native/rust/src/tray/windows.rs`: Cached `Arc<Icon>` by path to eliminate disk `LoadImageW` on every menu refresh, and dropped `STATE` mutex before `Shell_NotifyIconW` inside `restore()` to prevent UI-thread freezes when Explorer stalls.
+- `plugins/native/rust/src/app_icon/windows.rs`: Checked integer multiplications and capped allocation size before `GetDIBits` to prevent heap buffer overflow on malformed icon bitmaps.
+- `plugins/native/rust/src/window/windows/mod.rs`: Guarded `dpi_scale()` against division by zero when `GetDpiForWindow` returns `0`.
+- `plugins/native/rust/src/window/macos/back_buffer.rs`: Replaced per-frame KVC `NSString` + `NSValue` boxing with direct `respondsToSelector:` + `size` message send.
+- `plugins/native/rust/src/tray/macos/menu.rs` & `status.rs`: Guarded `draw_symbol()` against zero-size `NSImage` and `backingScaleFactor()` against `0.0`.
+- `plugins/native/rust/src/wifi/linux.rs`: Short-circuited D-Bus SSID backends (`NetworkManager` → `iwd` → `connman`) instead of eagerly awaiting all three.
+- `plugins/native/rust/src/tray/linux.rs`: Cached decoded tray icon by path, validated `argb_icon` buffer geometry to prevent release aborts, and added exponential backoff (2 s → 60 s) on failed SNI spawn retries.
+- `plugins/native/rust/src/window/linux.rs`: Matched `G_SIGNAL_MATCH_ID | G_SIGNAL_MATCH_DATA` on `delete-event` when disconnecting the engine's handler.
+- `plugins/native/rust/src/fonts/windows.rs` & `linux.rs`: Cached `dwrite.dll` / `libfontconfig.so.1` handles in `OnceLock` (eliminating refcount leaks per call) and added null checks for Fontconfig allocations.
+- `plugins/native/rust/src/editor/folds.rs`: Changed backward bracket search from `O(N log N)` `rope.char(idx)` indexing to `O(N)` reversed rope iterator.
 - `services/helper/src/service/linux.rs`: Canonicalized helper executable and verified root ownership & non-writability across all ancestor directories up to `/`.
 
 ### Dart Core, Providers, Database & Packaging (`lib/`, `tool/`)
 - `lib/common/constant.dart`: Pointed `repository` to `String.fromEnvironment('REPOSITORY', defaultValue: 'sjnhnp/FlClash')` so both Stable and Prerelease in-app update channels check and download from this fork's GitHub Releases (keep this fork override on upstream merges).
 - `lib/common/compute.dart`: Added cycle detection (`visited` set) in `getRealSelectedProxyState()` to prevent `StackOverflowError` on cyclic proxy group selections.
-- `lib/common/task.dart`: Guarded non-Map / null `sniffer.sniff` values (e.g., `TLS:` with no ports), `profile`, and `hosts` during profile generation.
 - `lib/core/lib.dart`: Cleared `_connected = false` in `CoreLib._watchSession()` on unexpected `ChannelDisconnected`.
-- `lib/providers/state/profile.dart`: Replaced `.requireValue` on loading Drift stream providers with `await ...future` in `tailnetTargets`.
+- `lib/providers/state/profile.dart`: Replaced `.requireValue` on loading Drift stream providers with `await ...future` in `tailnetTargets`'s `ProfileType.custom` branch (the non-custom branch now uses upstream's `sourcePreviewProvider`).
 - `lib/providers/database.dart`: Added `since = _writes.started` check in `Profiles._reread()` to prevent stale DB reads from overwriting newer optimistic writes.
 - `lib/providers/actions/setup.dart`: Caught async errors from fire-and-forget `_core.api.resetTraffic()`.
 - `lib/core/desktop/launcher.dart`: Switched `process.stderr` decoding to streaming `Utf8Decoder(allowMalformed: true)` with `onError`.
@@ -115,7 +114,7 @@ The `plan` job scans `pubspec.yaml`, all local/fetched `v*` git tags, and existi
 - `tool/src/package/context.dart` & `linux.dart`: Guarded `buildNumber` when `+` is absent and skipped `not found` entries in AppImage `ldd` parsing.
 
 ### Flutter UI, Rendering Performance & Lifecycle (`lib/`)
-- `lib/views/dashboard/widgets/card.dart`: Replaced full-area `ShaderMask(BlendMode.dstIn)` offscreen `saveLayer` in `DashboardFadeOut` with a bottom gradient overlay on opaque cards.
+- `lib/views/dashboard/widgets/card.dart`: Replaced full-area `ShaderMask(BlendMode.dstIn)` offscreen `saveLayer` in `DashboardFadeOut` with a bottom gradient overlay on opaque cards (`card.a == 1`), keeping upstream's `ShaderMask` fallback for translucent cards.
 - `lib/pages/editor_view.dart`: Added equality check before reassigning `_lineNumberStyle` so `CodeForge` does not rebuild full layout & syntax highlighting on every parent rebuild.
 - `lib/views/dashboard/widgets/current_outbound.dart`, `traffic.dart`, `current_outbound_toggle.dart`, `lib/views/connection/capture_overview.dart`, `lib/features/ip_quality/ip_score.dart`: Added `RepaintBoundary` isolation around 1 Hz timers, line charts, and animated `CustomPaint` dials/buttons, and scoped 1 Hz traffic watches inside `Consumer` beneath static `DashboardCard` shells.
 - `lib/views/dashboard/dashboard.dart`: Derived `_Layout` via `_dashboardLayoutProvider` so desktop window dragging only rebuilds the dashboard when the layout tier actually changes.
