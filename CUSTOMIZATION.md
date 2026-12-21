@@ -96,15 +96,16 @@ The `plan` job scans `pubspec.yaml`, all local/fetched `v*` git tags, and existi
 - `plugins/native/rust/src/fonts/windows.rs` & `linux.rs`: Cached `dwrite.dll` / `libfontconfig.so.1` handles in `OnceLock` (eliminating refcount leaks per call) and added null checks for Fontconfig allocations.
 - `plugins/native/rust/src/editor/folds.rs`: Changed backward bracket search from `O(N log N)` `rope.char(idx)` indexing to `O(N)` reversed rope iterator.
 - `services/helper/src/service/linux.rs`: Canonicalized helper executable and verified root ownership & non-writability across all ancestor directories up to `/`.
+- `services/helper/src/service/core.rs`: Capped default `TOKIO_WORKER_THREADS` for elevated Core processes to `1..=8` when unset.
 
 ### Dart Core, Providers, Database & Packaging (`lib/`, `tool/`)
-- `lib/common/constant.dart`: Pointed `repository` to `String.fromEnvironment('REPOSITORY', defaultValue: 'sjnhnp/FlClash')` so both Stable and Prerelease in-app update channels check and download from this fork's GitHub Releases (keep this fork override on upstream merges).
+- `lib/common/constant.dart`: Pointed `repository` to `String.fromEnvironment('REPOSITORY', defaultValue: 'sjnhnp/FlClash')` so both Stable and Prerelease in-app update channels check and download from this fork's GitHub Releases (keep this fork override on upstream merges), and trimmed `pausedMaxLogsLength` / `pausedMaxDnsQueriesLength` from `2x` to `1x`.
 - `lib/common/compute.dart`: Added cycle detection (`visited` set) in `getRealSelectedProxyState()` to prevent `StackOverflowError` on cyclic proxy group selections.
 - `lib/core/lib.dart`: Cleared `_connected = false` in `CoreLib._watchSession()` on unexpected `ChannelDisconnected`.
 - `lib/providers/state/profile.dart`: Replaced `.requireValue` on loading Drift stream providers with `await ...future` in `tailnetTargets`'s `ProfileType.custom` branch (the non-custom branch now uses upstream's `sourcePreviewProvider`).
 - `lib/providers/database.dart`: Added `since = _writes.started` check in `Profiles._reread()` to prevent stale DB reads from overwriting newer optimistic writes.
 - `lib/providers/actions/setup.dart`: Caught async errors from fire-and-forget `_core.api.resetTraffic()`.
-- `lib/core/desktop/launcher.dart`: Switched `process.stderr` decoding to streaming `Utf8Decoder(allowMalformed: true)` with `onError`.
+- `lib/core/desktop/launcher.dart`: Switched `process.stderr` decoding to streaming `Utf8Decoder(allowMalformed: true)` with `onError`, and capped default `TOKIO_WORKER_THREADS` for direct Core processes to `1..=8` when unset.
 - `lib/common/webdav.dart` & `lib/common/dav_client.dart`: Added `close()` on owned `Dio` transport and closed previous/current clients in `DAVConnectionController.update()` and `dispose()`.
 - `lib/common/future.dart`, `lib/common/path.dart`, `lib/plugins/app_icon.dart`: Cleared failed `_pending` in `ResolveOnce`, migrated `AppPath.cacheDir` to `ResolveOnce` (exposed via `cacheDirPath`), and bounded `AppIconSource` icon caches (LRU 512).
 - `lib/common/lock.dart`: Opened lock file in `FileMode.append` and closed `RandomAccessFile` on lock failure to prevent FD leaks.
@@ -121,6 +122,7 @@ The `plan` job scans `pubspec.yaml`, all local/fetched `v*` git tags, and existi
 - `lib/features/connection/tracker_timeline.dart`, `lib/views/dashboard/widgets/proxy_groups.dart`, `lib/views/access.dart`: Narrowed provider watches with `.select(...)` and replaced per-tap `O(N log N)` list sorting in `AccessView` with `O(N)` set comparison.
 - `lib/views/connection/requests.dart`: Prevented duplicate stacked `RequestsDetailSheet` routes and selection loss on rapid taps or split-layout transitions.
 - `lib/pages/home.dart`, `lib/views/proxies/list.dart`, `lib/views/proxies/card.dart`, `lib/views/proxies/tab.dart`, `lib/widgets/icon.dart`, `lib/pages/editor.dart`, `lib/views/connection/capture_hosts.dart`, `lib/pages/scan_overlay.dart`, `lib/views/logs.dart`: Fixed missing `hasClients` guards, removed duplicate inner `Key`s and unbounded `ProxiesTabView.pageListStoreMap`, capped `_IconBytesCache` entries, cleaned up `CodeForgeController` listener, moved `sheetScrollController` into `initState()`, added `contrast` to `ScanEffectPainter.shouldRepaint`, and clamped `LogsView` scrollbar hint index.
+- `lib/manager/app_manager.dart`: Capped Flutter `imageCache` to `256` entries / `32 MiB`, scheduled cache clearing 5 s after entering `hidden`/`paused`/`detached` (cancelled on resume/dispose), and cleared immediately on `didHaveMemoryPressure()`.
 - `lib/views/disclaimer.dart`: Removed the `_RestateDialog` popup requirement when tapping Agree on the disclaimer page so accepting returns immediately (matching test updated in `test/common/dialog_test.dart`).
 - Async-gap `mounted` / `context.mounted` guards added in `mitm_exchange_menu.dart`, `access.dart`, `group_fields.dart`, `rules.dart`, `added_rules.dart`, `custom/providers.dart`, `on_demand.dart`, `proxies/providers.dart`, `config/providers.dart`, and `list_item.dart`.
 

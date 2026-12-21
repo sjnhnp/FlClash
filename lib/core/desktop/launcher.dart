@@ -25,12 +25,27 @@ abstract interface class DesktopCoreLauncherResolver {
   Future<CoreProcessLauncher> resolve({required Object? helperDemand});
 }
 
+const _maxDefaultCoreWorkers = 8;
+
+Future<Process> _defaultStartCoreProcess(
+  String executable,
+  List<String> arguments,
+) {
+  final environment = Platform.environment.containsKey('TOKIO_WORKER_THREADS')
+      ? null
+      : {
+          'TOKIO_WORKER_THREADS':
+              '${Platform.numberOfProcessors.clamp(1, _maxDefaultCoreWorkers)}',
+        };
+  return Process.start(executable, arguments, environment: environment);
+}
+
 final class DirectCoreLauncher implements CoreProcessLauncher {
   final CoreProcessStarter _startProcess;
   final String corePath;
 
   DirectCoreLauncher({CoreProcessStarter? startProcess, String? corePath})
-    : _startProcess = startProcess ?? Process.start,
+    : _startProcess = startProcess ?? _defaultStartCoreProcess,
       corePath = corePath ?? appPath.corePath;
 
   @override

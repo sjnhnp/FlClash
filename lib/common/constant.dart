@@ -197,8 +197,8 @@ const defaultPrimaryColor = 0xFFF44847;
 const maxLogsLength = 1024;
 const maxRequestsLength = 2000;
 const maxDnsQueriesLength = 1024;
-const pausedMaxLogsLength = maxLogsLength * 2;
-const pausedMaxDnsQueriesLength = maxDnsQueriesLength * 2;
+const pausedMaxLogsLength = maxLogsLength;
+const pausedMaxDnsQueriesLength = maxDnsQueriesLength;
 
 const trafficSampleLength = 30;
 

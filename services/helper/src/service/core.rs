@@ -281,12 +281,21 @@ impl VerifiedCore {
             .stdin(Stdio::piped())
             .stderr(Stdio::piped())
             .arg(address);
+        apply_worker_threads(&mut command);
         #[cfg(target_os = "linux")]
         adopt_core_owner(&mut command)?;
         #[cfg(all(feature = "windows-service", target_os = "windows"))]
         home_owner::apply_home_owner_sid(&mut command, super::windows::core_owner_sid()?)?;
         spawn_core(&mut command)
     }
+}
+
+fn apply_worker_threads(command: &mut Command) {
+    if std::env::var_os("TOKIO_WORKER_THREADS").is_some() {
+        return;
+    }
+    let workers = thread::available_parallelism().map_or(1, |count| count.get().clamp(1, 8));
+    command.env("TOKIO_WORKER_THREADS", workers.to_string());
 }
 
 fn spawn_core(command: &mut Command) -> Result<Child, Error> {

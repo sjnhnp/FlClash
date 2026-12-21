@@ -24,9 +24,18 @@ class AppStateManager extends ConsumerStatefulWidget {
 
 class _AppStateManagerState extends ConsumerState<AppStateManager>
     with WidgetsBindingObserver {
+  static const _imageCacheMaxEntries = 256;
+  static const _imageCacheMaxBytes = 32 << 20;
+  static const _imageCacheTrimDelay = Duration(seconds: 5);
+
+  Timer? _imageCacheTrimTimer;
+
   @override
   void initState() {
     super.initState();
+    final imageCache = PaintingBinding.instance.imageCache;
+    imageCache.maximumSize = _imageCacheMaxEntries;
+    imageCache.maximumSizeBytes = _imageCacheMaxBytes;
     WidgetsBinding.instance.addObserver(this);
     // A desktop build started to the tray mounts while hidden, and a paused
     // render never runs a post-frame callback.
@@ -74,6 +83,8 @@ class _AppStateManagerState extends ConsumerState<AppStateManager>
 
   @override
   void dispose() {
+    _imageCacheTrimTimer?.cancel();
+    _imageCacheTrimTimer = null;
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -95,13 +106,34 @@ class _AppStateManagerState extends ConsumerState<AppStateManager>
     unawaited(navigationPort?.editProfile(context, profile));
   }
 
+  void _clearImageCache() {
+    final imageCache = PaintingBinding.instance.imageCache;
+    imageCache.clear();
+    imageCache.clearLiveImages();
+  }
+
   void _updateVisible(AppLifecycleState? state) {
-    ref.read(appVisibleProvider.notifier).shown = switch (state) {
+    final visible = switch (state) {
       null || AppLifecycleState.resumed || AppLifecycleState.inactive => true,
       AppLifecycleState.hidden ||
       AppLifecycleState.paused ||
       AppLifecycleState.detached => false,
     };
+    ref.read(appVisibleProvider.notifier).shown = visible;
+    if (visible) {
+      _imageCacheTrimTimer?.cancel();
+      _imageCacheTrimTimer = null;
+    } else {
+      _imageCacheTrimTimer ??= Timer(_imageCacheTrimDelay, () {
+        _imageCacheTrimTimer = null;
+        _clearImageCache();
+      });
+    }
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    _clearImageCache();
   }
 
   @override
