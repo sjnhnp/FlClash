@@ -107,7 +107,7 @@ const defaultFilters = [
 ];
 
 const defaultAppSettingProps = AppSettingProps();
-const defaultVpnProps = VpnProps();
+const defaultVpnProps = VpnProps(systemProxy: false, allowBypass: false);
 const defaultTailscale = Tailscale();
 const defaultAuthenticationProps = AuthenticationProps();
 const defaultNetworkProps = NetworkProps();

@@ -108,6 +108,7 @@ The `plan` job scans `pubspec.yaml`, all local/fetched `v*` git tags, and existi
 - `services/helper/src/service/core.rs`: Capped default `TOKIO_WORKER_THREADS` for elevated Core processes to `1..=8` when unset.
 
 ### Dart Core, Providers, Database & Packaging (`lib/`, `tool/`)
+- `lib/models/config.dart`: Set `defaultVpnProps` to `VpnProps(systemProxy: false, allowBypass: false)` so fresh Android installs default VPN system proxy and allow-bypass to off without modifying generated files.
 - `lib/common/constant.dart`: Pointed `repository` to `String.fromEnvironment('REPOSITORY', defaultValue: 'sjnhnp/FlClash')` so both Stable and Prerelease in-app update channels check and download from this fork's GitHub Releases (keep this fork override on upstream merges), and trimmed `pausedMaxLogsLength` / `pausedMaxDnsQueriesLength` from `2x` to `1x`.
 - `lib/common/compute.dart`: Added cycle detection (`visited` set) in `getRealSelectedProxyState()` to prevent `StackOverflowError` on cyclic proxy group selections.
 - `lib/core/lib.dart`: Cleared `_connected = false` in `CoreLib._watchSession()` on unexpected `ChannelDisconnected`.
