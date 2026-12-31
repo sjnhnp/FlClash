@@ -3,11 +3,12 @@
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
-#include "native.h"
+#include "bridge.h"
 
-FlutterWindow::FlutterWindow(const flutter::DartProject& project)
-    : project_(project),
-      window_message_(NativeFunction<WindowMessageFunction>(
+FlutterWindow::FlutterWindow(const flutter::DartProject& project, bool is_blank)
+    : is_blank_(is_blank),
+      project_(project),
+      window_message_(BridgeFunction<WindowMessageFunction>(
           "flclash_window_message")) {}
 
 FlutterWindow::~FlutterWindow() {}
@@ -15,6 +16,11 @@ FlutterWindow::~FlutterWindow() {}
 bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) {
     return false;
+  }
+
+  if (is_blank_) {
+    const auto open = BridgeFunction<bool (*)(HWND)>("flclash_blank_open");
+    is_blank_ = open != nullptr && open(GetHandle());
   }
 
   RECT frame = GetClientArea();
@@ -29,14 +35,12 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
+  if (is_blank_) {
+    BridgeFunction<void (*)()>("flclash_blank_raise")();
+    flutter_controller_->engine()->SetNextFrameCallback(
+        BridgeFunction<void (*)()>("flclash_blank_end"));
+  }
 
-  flutter_controller_->engine()->SetNextFrameCallback([&]() {
-
-  });
-
-  // Flutter can complete the first frame before the "show window" callback is
-  // registered. The following call ensures a frame is pending to ensure the
-  // window is shown. It is a no-op if the first frame hasn't completed yet.
   flutter_controller_->ForceRedraw();
 
   return true;
@@ -57,7 +61,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     // The engine hides the view only once it is sized to zero, and hiding or
-    // minimizing the top-level window never resizes it: `native` consumes a
+    // minimizing the top-level window never resizes it: `bridge` consumes a
     // minimize's WM_SIZE.
     if (message == WM_SHOWWINDOW || message == WM_SIZE) {
       flutter_controller_->engine()->ProcessExternalWindowMessage(
@@ -70,22 +74,19 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     if (result) {
       return *result;
     }
+    if (message == WM_FONTCHANGE) {
+      flutter_controller_->engine()->ReloadSystemFonts();
+    }
+  }
+  // Null once the window is destroyed.
+  if (GetHandle() != nullptr && window_message_ != nullptr) {
     LRESULT window_result = 0;
-    if (window_message_ != nullptr &&
-        window_message_(hwnd, message, wparam, lparam, &window_result)) {
+    if (window_message_(hwnd, message, wparam, lparam, &window_result)) {
       return window_result;
     }
   } else if (message == WM_DESTROY && window_message_ != nullptr) {
     LRESULT window_result = 0;
     window_message_(hwnd, message, wparam, lparam, &window_result);
-  }
-
-  switch (message) {
-    case WM_FONTCHANGE:
-      if (flutter_controller_) {
-        flutter_controller_->engine()->ReloadSystemFonts();
-      }
-      break;
   }
 
   return Win32Window::MessageHandler(hwnd, message, wparam, lparam);

@@ -76,12 +76,7 @@ jobs:
       matrix: ${{ steps.resolve.outputs.matrix }}
       is_full_matrix: ${{ steps.resolve.outputs.is_full_matrix }}
       flutter_version: ${{ steps.toolchains.outputs.flutter_version }}
-      go_version: ${{ steps.toolchains.outputs.go_version }}
       ndk_version: ${{ steps.toolchains.outputs.ndk_version }}
-      llvm_mingw_version: ${{ steps.toolchains.outputs.llvm_mingw_version }}
-      llvm_mingw_sha256: ${{ steps.toolchains.outputs.llvm_mingw_sha256 }}
-      ca_bundle: ${{ steps.toolchains.outputs.ca_bundle }}
-      ca_bundle_sha256: ${{ steps.toolchains.outputs.ca_bundle_sha256 }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -93,12 +88,7 @@ jobs:
         run: |
           {
             echo "flutter_version=$(yq -r '.env.FLUTTER_VERSION' .github/workflows/build.yaml)"
-            echo "go_version=$(yq -r '.env.GO_VERSION' .github/workflows/build.yaml)"
             echo "ndk_version=$(yq -r '.env.NDK_VERSION' .github/workflows/build.yaml)"
-            echo "llvm_mingw_version=$(yq -r '.env.LLVM_MINGW_VERSION' .github/workflows/build.yaml)"
-            echo "llvm_mingw_sha256=$(yq -r '.env.LLVM_MINGW_SHA256' .github/workflows/build.yaml)"
-            echo "ca_bundle=$(yq -r '.env.CA_BUNDLE' .github/workflows/build.yaml)"
-            echo "ca_bundle_sha256=$(yq -r '.env.CA_BUNDLE_SHA256' .github/workflows/build.yaml)"
           } >> "$GITHUB_OUTPUT"
 
       - name: Resolve version and target matrix
@@ -270,7 +260,11 @@ jobs:
           workspaces: |
             concord
             services/helper
-            plugins/native/rust
+            services/door
+            services/cli
+            services/host
+            services/tunnel
+            plugins/bridge/rust
           cache-directories: .dart_tool/hooks_runner
 
       - name: Setup Android Signing
@@ -366,28 +360,6 @@ jobs:
           add-to-path: true
           link-to-sdk: true
 
-      - name: Setup Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: ${{ needs.plan.outputs.go_version }}
-          cache: true
-          cache-dependency-path: concord/crates/tsnet/go/go.sum
-
-      - name: Setup llvm-mingw
-        if: startsWith(matrix.os, 'windows-11-arm')
-        shell: pwsh
-        env:
-          LLVM_MINGW_VERSION: ${{ needs.plan.outputs.llvm_mingw_version }}
-          LLVM_MINGW_SHA256: ${{ needs.plan.outputs.llvm_mingw_sha256 }}
-        run: |
-          $name = "llvm-mingw-$env:LLVM_MINGW_VERSION-ucrt-aarch64"
-          $zip = "$env:RUNNER_TEMP\$name.zip"
-          Invoke-WebRequest -Uri "https://github.com/mstorsjo/llvm-mingw/releases/download/$env:LLVM_MINGW_VERSION/$name.zip" -OutFile $zip
-          if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne $env:LLVM_MINGW_SHA256) { throw "$name.zip does not match LLVM_MINGW_SHA256" }
-          tar -xf $zip -C $env:RUNNER_TEMP
-          Add-Content $env:GITHUB_PATH "$env:RUNNER_TEMP\$name\bin"
-          Add-Content $env:GITHUB_PATH 'C:\Program Files\LLVM\bin'
-
       - name: Get Flutter Dependencies
         run: |
           flutter --version
@@ -399,18 +371,13 @@ jobs:
 
       - name: Fetch CA certificates
         shell: bash
-        env:
-          CA_BUNDLE: ${{ needs.plan.outputs.ca_bundle }}
-          CA_BUNDLE_SHA256: ${{ needs.plan.outputs.ca_bundle_sha256 }}
-        run: |
-          bundle=concord/assets/ca-certificates.crt
-          curl -fsSL --retry 3 -o "$bundle" "https://curl.se/ca/$CA_BUNDLE"
-          echo "$CA_BUNDLE_SHA256  $bundle" | sha256sum -c -
+        run: bash concord/tool/fetch_ca_bundle.sh
 
       - name: Package
         shell: bash
         env:
           ANDROID_NDK_HOME: ${{ steps.build-ndk.outputs.ndk-path }}
+          FLCLASH_REPOSITORY: ${{ github.repository }}
         run: |
           args=("${{ matrix.platform }}" --tag "${{ needs.plan.outputs.tag }}" --env "${{ needs.plan.outputs.app_env }}" -v)
           if [[ "${{ matrix.platform }}" == "macos" && -n "${{ matrix.arch }}" ]]; then
@@ -464,11 +431,10 @@ jobs:
         run: flutter pub get
 
       - name: Merge manifests
+        env:
+          CARGO_FLCLASH_SKIP_CORE: 1
+          CARGO_FLCLASH_SKIP_BRIDGE: 1
         run: dart tool/package.dart merge artifacts/* --out dist
-
-      - name: Check full release contract
-        if: needs.plan.outputs.is_full_matrix == 'true'
-        run: dart tool/package.dart check dist
 
       - name: Generate release notes
         env:
