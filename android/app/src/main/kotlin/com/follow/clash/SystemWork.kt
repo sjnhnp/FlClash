@@ -53,6 +53,7 @@ internal class SystemWork(
         for (wanted in list) {
             if (wanted.id in held) continue
             val apk = held[wanted.install]?.download?.let { File(it.path) }
+                ?: wanted.installPath?.let(::File)
             held[wanted.id] = Held(wanted.download, scope.launch { run(wanted, apk) })
         }
     }

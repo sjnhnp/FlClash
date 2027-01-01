@@ -31,8 +31,13 @@ data class Asked(
     val options: VpnOptions? = null,
 )
 
-/** One of what the host's topic `system_work` lists: a download, or the [id] of the one to install. */
-data class Wanted(val id: String = "", val download: SystemDownload? = null, val install: String? = null)
+/** One of what the host's topic `system_work` lists: a download, or the [id] / [installPath] of the one to install. */
+data class Wanted(
+    val id: String = "",
+    val download: SystemDownload? = null,
+    val install: String? = null,
+    @SerializedName("install_path") val installPath: String? = null,
+)
 
 data class SystemDownload(
     val url: String = "",

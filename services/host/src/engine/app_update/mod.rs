@@ -32,7 +32,7 @@ use crate::api::TopicSpec;
 use crate::api::{commands, Topic};
 use crate::files::remove;
 use crate::making::digest_of;
-use crate::net::{Moved, Reply, Request, Timeout, BROWSER};
+use crate::net::{Moved, Reply, Request, Timeout};
 use crate::queries::Empty;
 use crate::recipe::{HostFacts, HostKind};
 use crate::topics::Topics;
@@ -50,8 +50,6 @@ const TIMEOUT: Timeout = Timeout::Idle {
 const LARGEST: u64 = 1 << 30;
 /// Of a download whose size is not known, between two that are told.
 const STEP: u64 = 1 << 20;
-/// What Android's download manager gives as the reason is the status of the answer.
-const NOT_FOUND: i64 = 404;
 
 /// Puts an update in the place of the app that runs.
 pub(crate) trait Replaces: Send + Sync {
@@ -337,10 +335,15 @@ impl Held {
             State::Idle | State::Checking(_) => vec![],
             State::Downloading(download) => download.asked.iter().cloned().collect(),
             State::Ready(ready) => {
-                let installing = ready.installing.as_ref().zip(ready.asked.as_ref());
-                let install = installing.map(|(installing, download)| Work {
-                    id: installing.id.clone(),
-                    action: Action::Install(download.id.clone()),
+                let install = ready.installing.as_ref().map(|installing| {
+                    let action = match &ready.asked {
+                        Some(download) => Action::Install(download.id.clone()),
+                        None => Action::InstallPath(ready.file.clone()),
+                    };
+                    Work {
+                        id: installing.id.clone(),
+                        action,
+                    }
                 });
                 ready.asked.iter().cloned().chain(install).collect()
             }
@@ -531,10 +534,6 @@ impl Engine {
         let sum = sum.ok_or_else(|| missing(name))?;
         fs::create_dir_all(directory).map_err(crate::Error::io(directory))?;
         let (file, url) = (directory.join(name), source.file(tag, name));
-        if self.app_update.by_system {
-            self.have_downloaded(id, name, url, &file).await?;
-            return Ok((file, sum));
-        }
         let reply = self.download(id, url, &file).await?;
         match reply.status {
             StatusCode::NOT_FOUND => Err(missing(name)),
@@ -555,48 +554,6 @@ impl Engine {
                     let Moved { done, total } = *moved.borrow_and_update();
                     self.show_moved(id, done, total);
                 }
-            }
-        }
-    }
-
-    async fn have_downloaded(
-        &self,
-        id: &str,
-        name: &str,
-        url: String,
-        file: &Path,
-    ) -> Result<(), ApiError> {
-        let failed = |why: &str| ApiError::rejected_because("system_download", why);
-        let followed = &self.service.followed;
-        if followed.is_closed() {
-            return Err(failed("nothing here can ask the system"));
-        }
-        let (tells, told) = oneshot::channel();
-        self.app_update.show(&self.topics, |held| {
-            if let State::Downloading(download) = &mut held.state {
-                download.told = Some(tells);
-                download.asked = Some(Work {
-                    id: id.to_owned(),
-                    action: Action::Download {
-                        url,
-                        path: file.to_owned(),
-                        user_agent: BROWSER.to_owned(),
-                    },
-                });
-            }
-        });
-        let done = tokio::select! {
-            biased;
-            done = told => done.map_err(|_| ApiError::cancelled())?,
-            () = followed.closed() => return Err(failed("who asks the system is gone")),
-        };
-        match (done.result, done.reason) {
-            (Outcome::Ok, _) => Ok(()),
-            (_, Some(NOT_FOUND)) => Err(missing(name)),
-            (_, reason) => {
-                let reason = reason.map(|reason| format!("{reason} "));
-                let reason = reason.unwrap_or_default();
-                Err(failed(&format!("{reason}{}", done.message)))
             }
         }
     }

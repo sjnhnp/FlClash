@@ -70,6 +70,7 @@ The `plan` job scans `pubspec.yaml`, all local/fetched `v*` git tags, and existi
   - Synchronized `update()` and `stop()` with a `stopped` guard so an in-flight background coroutine cannot call `startForeground()` after `stopForeground()`.
 - `android/app/src/main/kotlin/com/follow/clash/AndroidServiceSystem.kt`:
   - Made `ManagedServiceBinding.isBound` an `AtomicBoolean` to prevent cross-thread races and double `unbindService()` calls.
+- `android/app/src/main/kotlin/com/follow/clash/models/Host.kt` & `SystemWork.kt`: Added optional `install_path` (`Action::InstallPath`) support so APKs downloaded directly by the host install through `AppPackageInstaller`.
 - `plugins/system/android/src/main/kotlin/com/follow/clash/system/SystemCaStore.kt`:
   - Used direct hashed alias lookup (`containsCertificate`) for both `user:` and `system:` stores instead of scanning all ~150 system CAs via `getCertificateAlias()`.
 
@@ -89,6 +90,7 @@ The `plan` job scans `pubspec.yaml`, all local/fetched `v*` git tags, and existi
 
 ### Rust Host, Bridge & Helper (`services/host/`, `services/helper/`, `plugins/bridge/rust/`)
 - `services/host/src/engine/app_update/release.rs`: Pointed `REPOSITORY` to `option_env!("FLCLASH_REPOSITORY")` with default `"sjnhnp/FlClash"` so the host's in-app updater checks and downloads from this fork's GitHub Releases (keep this fork override on upstream merges).
+- `services/host/src/engine/app_update/mod.rs` & `system_work.rs`: Downloaded Android updates directly through the host's built-in `Net::download()` (reusing Core proxy/TLS instead of external `DownloadManager`, which stalls on redirects/ROM download engines) and handed the verified APK to Android's `PackageInstaller` via `Action::InstallPath`.
 - `services/host/src/settings/app.rs`: Set `VPN` defaults `systemProxy` and `allowBypass` to `"false"` so fresh Android installs default VPN system proxy and allow-bypass to off.
 - `services/host/src/desktop/launch.rs` & `services/helper/src/service/core.rs`: Capped default `TOKIO_WORKER_THREADS` for both direct and elevated desktop Core processes to `1..=8` when unset.
 - `services/host/src/desktop/network/windows.rs` & `mod.rs`: Moved `GetIpInterfaceTable` / `GetIpForwardTable2` / `GetUnicastIpAddressTable` / `GetAdaptersAddresses` out of Windows IP Helper notification callbacks onto the debounced `network-watch` thread (preventing Win32 documented callback deadlocks and burst storms), plus null-pointer guards on MIB tables; combined with upstream `Wakes` sleep-tracking so wake-from-sleep events still bump the uplink generation even when the address/route is unchanged.
@@ -107,6 +109,7 @@ The `plan` job scans `pubspec.yaml`, all local/fetched `v*` git tags, and existi
 - `lib/common/compute.dart`: Added cycle detection (`visited` set) in `getRealSelectedProxyState()` to prevent `StackOverflowError` on cyclic proxy group selections.
 - `lib/common/future.dart` & `lib/common/app_icon.dart`: Cleared failed `_pending` in `ResolveOnce`, and bounded `AppIconSource` icon caches (LRU 512).
 - `lib/providers/actions/update.dart`: Guarded `globalState.navigatorKey.currentContext` against null before showing update prompt.
+- `lib/core/error_message.dart`: Preserved the backend `message` (e.g. `DownloadManager` reason code) when formatting `system_download` errors.
 - `test/drift/table_ext.dart`: Removed spurious `async` from synchronous `TableInfoExt.setAll()`.
 - `tool/src/package/context.dart` & `linux.dart`: Guarded `buildNumber` when `+` is absent and skipped `not found` entries in AppImage `ldd` parsing.
 

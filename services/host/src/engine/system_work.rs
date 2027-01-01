@@ -33,13 +33,17 @@ pub(super) struct Work {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum Action {
+    #[allow(dead_code)]
     Download {
         url: String,
         path: PathBuf,
         user_agent: String,
     },
     /// The id of the download.
+    #[allow(dead_code)]
     Install(String),
+    /// Direct path of an APK downloaded by the host itself.
+    InstallPath(PathBuf),
 }
 
 #[derive(Deserialize)]

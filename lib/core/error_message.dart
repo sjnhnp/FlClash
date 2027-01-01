@@ -42,8 +42,10 @@ String userFacingErrorMessage(Object error, AppLocalizations appLocalizations) {
           appLocalizations.ageUndecryptable,
         CoreMethodException(code: 'update_not_verified') =>
           appLocalizations.updateNotVerified,
-        CoreMethodException(code: 'system_download') =>
-          appLocalizations.updateDownloadFailed,
+        CoreMethodException(code: 'system_download', :final message) =>
+          message.isEmpty
+              ? appLocalizations.updateDownloadFailed
+              : '${appLocalizations.updateDownloadFailed} ($message)',
         CoreMethodException(code: 'update_not_installed') =>
           appLocalizations.updateInstallFailed,
         CoreMethodException(code: 'dns_exit_unusable') =>
